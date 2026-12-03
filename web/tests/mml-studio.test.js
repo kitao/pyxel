@@ -203,6 +203,7 @@ test("actual serial reset queue retains PLAY through delayed audio suspension", 
     document: { getElementById: () => null },
     setTimeout: (callback, delay) => timers.push({ callback, delay }),
     PYXEL_WORKING_DIRECTORY: "/work",
+    _pendingDroppedFiles: [],
     _executePyxelCommand: async () =>
       launches.push([runtime.js_play, runtime.js_stop]),
     _displayFatalErrorOverlay: (error) => {

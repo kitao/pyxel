@@ -160,9 +160,18 @@ fn show() {
     Pyxel::show_screen();
 }
 
+#[cfg(not(target_os = "emscripten"))]
 #[pyfunction]
 fn flip() {
     Pyxel::flip_screen();
+}
+
+#[cfg(target_os = "emscripten")]
+#[pyfunction]
+fn flip() -> PyResult<()> {
+    Err(pyo3::exceptions::PyRuntimeError::new_err(
+        "pyxel.flip is not supported on Pyxel Web",
+    ))
 }
 
 #[pyfunction]

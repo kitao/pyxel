@@ -70,5 +70,7 @@ pub fn add_input_functions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(set_mouse_pos, m)?)?;
     m.add_function(wrap_pyfunction!(set_input_text, m)?)?;
     m.add_function(wrap_pyfunction!(set_dropped_files, m)?)?;
+    #[cfg(target_os = "emscripten")]
+    m.add("_supports_file_drop_events", true)?;
     Ok(())
 }

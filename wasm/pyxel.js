@@ -146,9 +146,18 @@ function dropFileToPyxel(name, data) {
   const path = `/tmp/${name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
   const pyodide = window.pyxelContext.pyodide;
   pyodide.FS.writeFile(path, new Uint8Array(data));
-  pyodide.runPython(
-    `import pyxel; pyxel._dropped_files = getattr(pyxel, '_dropped_files', []) + ['${path}']`,
-  );
+  // Older wheels still use the editor's legacy Python input path.
+  if (
+    pyodide.runPython(
+      "import pyxel; getattr(pyxel, '_supports_file_drop_events', False)",
+    )
+  ) {
+    _pendingDroppedFiles.push(path);
+  } else {
+    pyodide.runPython(
+      `import pyxel; pyxel._dropped_files = getattr(pyxel, '_dropped_files', []) + ['${path}']`,
+    );
+  }
 }
 
 // Shared runtime state and input workarounds
@@ -163,6 +172,11 @@ window.pyxelContext = {
   clearPythonError: null,
   resetPromise: null,
 };
+
+const _pendingDroppedFiles = [];
+
+// Rust drains file drops after clearing the previous frame's input.
+const _readDroppedFile = () => _pendingDroppedFiles.shift();
 
 let _virtualGamepadHeldButtons = 0;
 let _virtualGamepadPendingButtons = 0;
@@ -1020,6 +1034,7 @@ const _resetPyxel = async () => {
     pyodide._module._emscripten_cancel_main_loop();
     window.pyxelContext.clearPythonError();
     document.getElementById("pyxel-error-overlay")?.remove();
+    _pendingDroppedFiles.length = 0;
 
     pyodide.runPython(`
       import importlib
@@ -1031,6 +1046,7 @@ const _resetPyxel = async () => {
 
       import pyxel
 
+      pyxel._dropped_files = []
       pyxel._reset_statics()
 
       work_dir = "${PYXEL_WORKING_DIRECTORY}"

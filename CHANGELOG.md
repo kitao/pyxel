@@ -1,5 +1,10 @@
 # Change Log
 
+## 3.0.6
+
+- Made unsupported Web flip calls raise a descriptive Python exception
+- Fixed Web file drops not reaching the public dropped_files list
+
 ## 3.0.5
 
 - Made image and tilemap imports undoable in Pyxel Editor

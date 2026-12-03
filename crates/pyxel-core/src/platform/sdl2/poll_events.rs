@@ -28,8 +28,11 @@ pub type GamepadSlot = Option<(i32, *mut SDL_GameController)>;
 #[cfg(target_os = "emscripten")]
 extern "C" {
     fn emscripten_run_script_int(script: *const c_char) -> std::os::raw::c_int;
+    fn emscripten_run_script_string(script: *const c_char) -> *const c_char;
 }
 
+#[cfg(target_os = "emscripten")]
+const DROPPED_FILE_SCRIPT: &CStr = c"_readDroppedFile();";
 #[cfg(target_os = "emscripten")]
 const VIRTUAL_GAMEPAD_BITMASK_SCRIPT: &CStr = c"_readVirtualGamepadBitmask();";
 
@@ -236,6 +239,21 @@ impl PlatformSdl2 {
 
                 _ => {}
             }
+        }
+
+        // File drops (Emscripten)
+        #[cfg(target_os = "emscripten")]
+        loop {
+            let filename = unsafe { emscripten_run_script_string(DROPPED_FILE_SCRIPT.as_ptr()) };
+            if filename.is_null() {
+                break;
+            }
+            // SAFETY: Emscripten owns this NUL-terminated buffer; copy it before
+            // the next script call can resize or overwrite it.
+            let filename = unsafe { CStr::from_ptr(filename) }
+                .to_string_lossy()
+                .into_owned();
+            pyxel_events.push(Event::FileDropped { filename });
         }
 
         // Mouse motion (polling)

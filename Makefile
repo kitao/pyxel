@@ -28,6 +28,8 @@
 #   - Lint: make lint-wasm
 #   - Build a development wheel in dist/: make build-wasm
 #   - Run the local Showcase with that build: make run-wasm
+#   - With make run-wasm running in another shell, test its development wheel:
+#     PYXEL_TEST_SHOWCASE_URL=http://127.0.0.1:8000 make test
 #   - Release: run ./scripts/update_version <version>, then
 #     cargo update --workspace --manifest-path crates/Cargo.toml.
 #     Commit the version changes and lockfile, then run the build-wasm

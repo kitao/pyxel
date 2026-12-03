@@ -16,6 +16,79 @@ const sharedSource = fs.readFileSync(
   "utf8",
 );
 
+test("file drops preserve bytes and queue events only for supporting wheels", () => {
+  for (const supportsEvents of [false, true]) {
+    const files = [];
+    const legacy = [];
+    const pending = [];
+    const context = {
+      window: {
+        pyxelContext: {
+          initialized: false,
+          pyodide: {
+            FS: { writeFile: (name, data) => files.push([name, [...data]]) },
+            runPython(code) {
+              if (code.includes("_supports_file_drop_events"))
+                return supportsEvents;
+              legacy.push(code);
+            },
+          },
+        },
+      },
+      _pendingDroppedFiles: pending,
+    };
+    const drop = loadNamedFunction(pyxelSource, "dropFileToPyxel", context);
+    const read = loadArrowFunction(pyxelSource, "_readDroppedFile", context);
+    const bytes = Uint8Array.from([0, 128, 255]).buffer;
+    drop("ignored.txt", bytes);
+    assert.deepEqual(files, []);
+    assert.equal(read(), undefined);
+
+    context.window.pyxelContext.initialized = true;
+    drop("first.txt", bytes);
+    drop("quoted'name.txt", bytes);
+    assert.deepEqual(files, [
+      ["/tmp/first.txt", [0, 128, 255]],
+      ["/tmp/quoted_name.txt", [0, 128, 255]],
+    ]);
+    if (supportsEvents) {
+      assert.equal(read(), "/tmp/first.txt");
+      assert.equal(read(), "/tmp/quoted_name.txt");
+      assert.deepEqual(legacy, []);
+    } else {
+      assert.equal(legacy.length, 2);
+      assert.ok(legacy[1].includes("['/tmp/quoted_name.txt']"));
+    }
+    assert.equal(read(), undefined);
+    assert.deepEqual(pending, []);
+  }
+});
+
+test("failed file writes do not enqueue drop events", () => {
+  const pending = [];
+  const context = {
+    window: {
+      pyxelContext: {
+        initialized: true,
+        pyodide: {
+          FS: {
+            writeFile() {
+              throw new Error("write failed");
+            },
+          },
+          runPython() {
+            assert.fail("failed writes must not notify Python");
+          },
+        },
+      },
+    },
+    _pendingDroppedFiles: pending,
+  };
+  const drop = loadNamedFunction(pyxelSource, "dropFileToPyxel", context);
+  assert.throws(() => drop("file.txt", new ArrayBuffer(0)), /write failed/);
+  assert.deepEqual(pending, []);
+});
+
 test("unknown errors retain their summary without duplicating stack headers", () => {
   const format = loadArrowFunction(pyxelSource, "_formatUnknownError", {});
   const summary = "TypeError: invalid value";
@@ -1449,12 +1522,13 @@ test("MML share updates keep the newest content when compression finishes out of
   assert.deepEqual(replacedUrls, [newestUrl, emptyUrl]);
 });
 
-test("runtime resets serialize requests and discard previous tracebacks", async () => {
+test("runtime resets serialize requests and discard previous input and tracebacks", async () => {
   const tasks = [];
   const stderrTasks = new Set();
   let stderr;
   const events = [];
   const errors = [];
+  const pending = ["/tmp/previous.txt"];
   let initialized = true;
   let finishSuspend;
   const suspended = new Promise((resolve) => {
@@ -1481,6 +1555,7 @@ test("runtime resets serialize requests and discard previous tracebacks", async 
     },
     runPython(code) {
       if (code.includes("pyxel._reset_statics()")) {
+        assert.deepEqual(pending, []);
         initialized = false;
         events.push("reset");
       } else if (code === "start application") {
@@ -1510,6 +1585,7 @@ test("runtime resets serialize requests and discard previous tracebacks", async 
     },
     clearTimeout: (callback) => stderrTasks.delete(callback),
     PYXEL_WORKING_DIRECTORY: "/work",
+    _pendingDroppedFiles: pending,
     _displayFatalErrorOverlay: (error) => errors.push(error),
     _displayErrorOverlay: (error) => errors.push(error),
     _addVirtualGamepad() {},
