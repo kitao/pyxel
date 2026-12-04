@@ -2,8 +2,9 @@
 
 ## 3.0.6
 
-- Made unsupported Web flip calls raise a descriptive Python exception
-- Fixed Web file drops not reaching the public dropped_files list
+- Made pyxel.flip() raise a recoverable RuntimeError on the Web
+- Fixed Web file drops not appearing in pyxel.dropped_files
+- Prevented pending file drops from overwriting files after a Web runtime reset
 
 ## 3.0.5
 
