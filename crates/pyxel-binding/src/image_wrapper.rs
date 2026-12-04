@@ -175,6 +175,15 @@ impl Image {
         self.inner_mut().flood_fill(x, y, col);
     }
 
+    #[pyo3(name = "_composite_ui")]
+    fn composite_ui(&self, x: i32, y: i32, source: &Self) -> PyResult<()> {
+        if std::rc::Rc::ptr_eq(&self.inner, &source.inner) {
+            return Err(PyValueError::new_err("UI surface must be a separate image"));
+        }
+        self.inner_mut().composite_ui(x, y, &source.inner_ref());
+        Ok(())
+    }
+
     // Blit operations
 
     #[pyo3(signature = (x, y, img, u, v, w, h, colkey=None, rotate=None, scale=None))]

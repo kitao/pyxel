@@ -36,6 +36,7 @@ def cli() -> None:
             ["edit", f"[PYXEL_RESOURCE_FILE({pyxel.RESOURCE_FILE_EXTENSION})]"],
             edit_pyxel_resource,
         ),
+        (["builder"], run_builder),
         (["package", "APP_DIR", "STARTUP_SCRIPT_FILE(.py)"], package_pyxel_app),
         (
             ["app2exe", f"PYXEL_APP_FILE({pyxel.APP_FILE_EXTENSION})"],
@@ -158,6 +159,12 @@ def play_pyxel_app(pyxel_app_file: str) -> None:
     _, startup_script = _extract_pyxel_app(pyxel_app_file)
     sys.path.insert(0, str(startup_script.parent))
     runpy.run_path(str(startup_script), run_name="__main__")
+
+
+def run_builder() -> None:
+    from pyxel.builder.app import App
+
+    App().run()
 
 
 def edit_pyxel_resource(

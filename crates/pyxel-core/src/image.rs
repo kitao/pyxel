@@ -380,6 +380,27 @@ impl Image {
         self.canvas.flood_fill(x, y, self.palette[color as usize]);
     }
 
+    #[doc(hidden)]
+    pub fn composite_ui(&mut self, x: i32, y: i32, source: &Self) {
+        let region = self.canvas.clip_rect.intersection(RectArea::new(
+            x,
+            y,
+            source.width(),
+            source.height(),
+        ));
+        if region.is_empty() {
+            return;
+        }
+        let width = region.width() as usize;
+        for row in region.top()..=region.bottom() {
+            let dst = row as usize * self.width() as usize + region.left() as usize;
+            let src = (i64::from(row) - i64::from(y)) as usize * source.width() as usize
+                + (i64::from(region.left()) - i64::from(x)) as usize;
+            self.canvas.data[dst..dst + width]
+                .copy_from_slice(&source.canvas.data[src..src + width]);
+        }
+    }
+
     // Blit operations
 
     pub fn draw_image(

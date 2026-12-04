@@ -59,7 +59,53 @@ fn set_dropped_files(files: Vec<String>) {
     pyxel().set_dropped_files(&files);
 }
 
+type BuilderEvent = (
+    &'static str,
+    u32,
+    (i64, i64),
+    &'static str,
+    (i32, i32),
+    u32,
+    u32,
+    String,
+    i32,
+    i32,
+    u16,
+    bool,
+);
+
+#[pyfunction(name = "_builder_events")]
+fn builder_events() -> Vec<BuilderEvent> {
+    let events = pyxel().take_builder_events();
+    events
+        .into_iter()
+        .map(|e| {
+            (
+                e.kind,
+                e.timestamp,
+                e.pointer,
+                e.device,
+                (e.x as i32, e.y as i32),
+                e.button,
+                e.key,
+                e.text,
+                e.dx,
+                e.dy,
+                e.modifiers,
+                e.repeat,
+            )
+        })
+        .collect()
+}
+
+#[pyfunction(name = "_defer_builder_exit")]
+fn defer_builder_exit(enabled: bool) {
+    pyxel().defer_builder_exit(enabled);
+}
+
 pub fn add_input_functions(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(builder_events, m)?)?;
+    m.add_function(wrap_pyfunction!(defer_builder_exit, m)?)?;
     m.add_function(wrap_pyfunction!(btn, m)?)?;
     m.add_function(wrap_pyfunction!(btnp, m)?)?;
     m.add_function(wrap_pyfunction!(btnr, m)?)?;

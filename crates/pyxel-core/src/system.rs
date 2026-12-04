@@ -30,6 +30,7 @@ pub struct System {
     frame_ms: f32,
     quit_key: Key,
     paused: bool,
+    defer_builder_exit: bool,
     fps_profiler: Profiler,
     update_profiler: Profiler,
     draw_profiler: Profiler,
@@ -50,6 +51,7 @@ impl System {
             frame_ms: 1000.0 / fps as f32,
             quit_key,
             paused: false,
+            defer_builder_exit: false,
             fps_profiler: Profiler::new(NUM_MEASURE_FRAMES),
             update_profiler: Profiler::new(NUM_MEASURE_FRAMES),
             draw_profiler: Profiler::new(NUM_MEASURE_FRAMES),
@@ -353,6 +355,11 @@ impl Pyxel {
 
     // Event & input processing
 
+    #[doc(hidden)]
+    pub fn defer_builder_exit(&mut self, enabled: bool) {
+        self.system.defer_builder_exit = enabled;
+    }
+
     fn process_events(&mut self) -> Option<LifecycleAction> {
         let mut lifecycle_action = None;
         if platform::is_sigint_received() {
@@ -378,6 +385,9 @@ impl Pyxel {
                 Event::KeyValueChanged { key, value } => self.set_key_value(key, value),
                 Event::TextInput { text } => self.add_input_text(&text),
                 Event::FileDropped { filename } => self.add_dropped_file(&filename),
+                Event::Quit if self.system.defer_builder_exit => {
+                    platform::builder_input::request("close_request");
+                }
                 Event::Quit => lifecycle_action = Some(LifecycleAction::Quit),
             }
         }
@@ -500,7 +510,14 @@ impl Pyxel {
             return (false, None);
         }
         if let Some(action) = self.check_special_input() {
-            return (false, Some(action));
+            if self.system.defer_builder_exit {
+                platform::builder_input::request(match action {
+                    LifecycleAction::Quit => "close_request",
+                    LifecycleAction::Restart => "restart_request",
+                });
+            } else {
+                return (false, Some(action));
+            }
         }
         (true, None)
     }
