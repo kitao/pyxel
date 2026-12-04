@@ -2,9 +2,9 @@
 
 ## 3.0.6
 
-- Made pyxel.flip() raise a recoverable RuntimeError on the Web
-- Fixed Web file drops not appearing in pyxel.dropped_files
-- Prevented pending file drops from overwriting files after a Web runtime reset
+- Made pyxel.flip() raise a recoverable RuntimeError on Pyxel Web
+- Fixed web file drops not appearing in pyxel.dropped_files
+- Prevented pending file drops from overwriting files after a web runtime reset
 
 ## 3.0.5
 
