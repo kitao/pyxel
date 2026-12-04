@@ -127,6 +127,7 @@ async function launchPyxel(params) {
 
 async function resetPyxel() {
   const context = window.pyxelContext;
+  context.dropGeneration++;
   const previous = context.resetPromise ?? Promise.resolve();
   const pending = previous.then(_resetPyxel);
   context.resetPromise = pending;
@@ -171,6 +172,7 @@ window.pyxelContext = {
   hasFatalError: false,
   clearPythonError: null,
   resetPromise: null,
+  dropGeneration: 0,
 };
 
 const _pendingDroppedFiles = [];
@@ -435,11 +437,15 @@ const _createScreenElements = async () => {
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
   });
-  pyxelScreen.addEventListener("drop", (e) => {
+  pyxelScreen.addEventListener("drop", async (e) => {
     e.preventDefault();
     const file = e.dataTransfer.files?.[0];
-    if (file) {
-      file.arrayBuffer().then((buf) => dropFileToPyxel(file.name, buf));
+    const context = window.pyxelContext;
+    if (!file || context.resetPromise) return;
+    const generation = context.dropGeneration;
+    const buffer = await file.arrayBuffer();
+    if (generation === context.dropGeneration) {
+      dropFileToPyxel(file.name, buffer);
     }
   });
 

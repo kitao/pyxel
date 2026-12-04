@@ -260,8 +260,19 @@ pyxel.run(update, lambda: pyxel.cls(3))`;
   await page.evaluate(async (source) => {
     window.pyxelContext.pyodide._module._emscripten_cancel_main_loop();
     dropFileToPyxel("stale.txt", new ArrayBuffer(0));
+    // Finish a second file read only after the new script has started.
+    let finishRead;
+    const file = {
+      name: "late.txt",
+      arrayBuffer: () => new Promise((resolve) => (finishRead = resolve)),
+    };
+    const drop = Object.assign(new Event("drop", { cancelable: true }), {
+      dataTransfer: { files: [file] },
+    });
+    document.getElementById("pyxel-screen").dispatchEvent(drop);
     window.pyxelContext.params.script = source;
     await resetPyxel();
+    finishRead(new ArrayBuffer(1));
   }, script);
   await expect
     .poll(() =>
@@ -277,7 +288,9 @@ pyxel.run(update, lambda: pyxel.cls(3))`;
   ).toEqual([]);
   expect(
     await page.evaluate(() =>
-      window.pyxelContext.pyodide.runPython("Path('/tmp/stale.txt').exists()"),
+      window.pyxelContext.pyodide.runPython(
+        "any(Path('/tmp', name).exists() for name in ('stale.txt', 'late.txt'))",
+      ),
     ),
   ).toBe(false);
   expect(await page.evaluate(() => window.pyxelContext.hasFatalError)).toBe(
