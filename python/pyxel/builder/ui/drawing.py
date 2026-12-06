@@ -1,163 +1,237 @@
-from dataclasses import dataclass
 from functools import lru_cache
 
-import pyxel
-
-from .widget import intersection
-
-
-@dataclass(frozen=True)
-class Theme:
-    ink: int = 1
-    face: int = 7
-    muted: int = 13
-    field: int = 10
-    selection: int = 6
-    accent: int = 12
-    error: int = 8
-    secondary: int = 5
+# Corner shapes by radius: the edge line's inset, then the outline pixels and
+# where the face starts on each following row. Mirrored to all four corners.
+_CORNERS = {
+    1: (1, ()),
+    2: (2, (((1,), 2),)),
+}
 
 
-DEFAULT_THEME = Theme()
+# Drawing in one widget's local pixels, clipped to what it may cover. A widget
+# receives it in on_draw(g) and passes it to its paint callbacks. The methods
+# mirror Pyxel's drawing functions, plus the shapes widgets share.
+class Painter:
+    def __init__(self, target, theme):
+        self.target = target
+        self.theme = theme
+        self.origin = (0, 0)  # The widget's top left on the target
+        self.clip_rect = (0, 0, target.width, target.height)
+        self.alpha = 1.0
+
+    def begin(self, ox, oy, clip, alpha, theme):
+        self.origin = (ox, oy)
+        self.clip_rect = clip
+        self.alpha = alpha
+        self.theme = theme
+        self.target.clip(*clip)
+        self.target.dither(alpha)
+
+    def end(self):
+        self.target.pal()
+        self.target.dither(1)
+
+    # Pyxel primitives
+
+    def cls(self, col):
+        self.target.rect(*self.clip_rect, col)
+
+    def pset(self, x, y, col):
+        ox, oy = self.origin
+        self.target.pset(x + ox, y + oy, col)
+
+    def line(self, x1, y1, x2, y2, col):
+        ox, oy = self.origin
+        self.target.line(x1 + ox, y1 + oy, x2 + ox, y2 + oy, col)
+
+    def rect(self, x, y, w, h, col):
+        if w > 0 and h > 0:
+            ox, oy = self.origin
+            self.target.rect(x + ox, y + oy, w, h, col)
+
+    def rectb(self, x, y, w, h, col):
+        if w > 0 and h > 0:
+            ox, oy = self.origin
+            self.target.rectb(x + ox, y + oy, w, h, col)
+
+    def circ(self, x, y, r, col):
+        ox, oy = self.origin
+        self.target.circ(x + ox, y + oy, r, col)
+
+    def circb(self, x, y, r, col):
+        ox, oy = self.origin
+        self.target.circb(x + ox, y + oy, r, col)
+
+    def text(self, x, y, s, col):
+        ox, oy = self.origin
+        self.target.text(x + ox, y + oy, s, col)
+
+    def blt(self, x, y, img, u, v, w, h, colkey=None, rotate=None, scale=None):
+        ox, oy = self.origin
+        self.target.blt(x + ox, y + oy, img, u, v, w, h, colkey, rotate, scale)
+
+    def bltm(self, x, y, tm, u, v, w, h, colkey=None, rotate=None, scale=None):
+        ox, oy = self.origin
+        self.target.bltm(x + ox, y + oy, tm, u, v, w, h, colkey, rotate, scale)
+
+    def pal(self, col1=None, col2=None):
+        if col1 is None:
+            self.target.pal()
+        else:
+            self.target.pal(col1, col2)
+
+    def dither(self, alpha):
+        self.target.dither(alpha * self.alpha)
+
+    # Narrow the clip for the rest of this widget's drawing
+    def clip(self, x, y, w, h):
+        ox, oy = self.origin
+        cx, cy, cw, ch = self.clip_rect
+        x0, y0 = max(cx, x + ox), max(cy, y + oy)
+        x1 = min(cx + cw, x + ox + w)
+        y1 = min(cy + ch, y + oy + h)
+        self.clip_rect = (x0, y0, max(0, x1 - x0), max(0, y1 - y0))
+        self.target.clip(*self.clip_rect)
+
+    # Shared shapes
+
+    def hline(self, x, y, w, col):
+        if w > 0:
+            self.line(x, y, x + w - 1, y, col)
+
+    def vline(self, x, y, h, col):
+        if h > 0:
+            self.line(x, y, x, y + h - 1, col)
+
+    # A 1 px outline with rounded corners of radius r (1 cuts one pixel).
+    # square="left" or "right" keeps that side square, for two frames that
+    # share a border line.
+    def frame(self, x, y, w, h, col, face=None, r=1, square=None):
+        if w <= 0 or h <= 0:
+            return
+        edge, rows = _CORNERS[r]
+        side = len(rows) + 1
+        el = 0 if square == "left" else edge
+        er = 0 if square == "right" else edge
+
+        self.hline(x + el, y, w - el - er, col)
+        self.hline(x + el, y + h - 1, w - el - er, col)
+
+        for j, (pixels, fill) in enumerate(rows, start=1):
+            for yy in (y + j, y + h - 1 - j):
+                if face is not None:
+                    fl = 1 if square == "left" else fill
+                    fr = 1 if square == "right" else fill
+                    self.hline(x + fl, yy, w - fl - fr, face)
+                for px in pixels:
+                    if square != "left":
+                        self.pset(x + px, yy, col)
+                    if square != "right":
+                        self.pset(x + w - 1 - px, yy, col)
+
+        if face is not None:
+            self.rect(x + 1, y + side, w - 2, h - 2 * side, face)
+
+        sl = 1 if square == "left" else side
+        sr = 1 if square == "right" else side
+        self.vline(x, y + sl, h - 2 * sl, col)
+        self.vline(x + w - 1, y + sr, h - 2 * sr, col)
+
+    # The rounded shape moved d px to the lower right, less the shape itself
+    def drop_shadow(self, x, y, w, h, r, col, d=1):
+        for dx, dy, length in _shadow_runs(w, h, r, d):
+            self.hline(x + dx, y + dy, length, col)
+
+    # A button body with a 1 px shadow below. latched (a toggle that is on)
+    # sits flat without the shadow; down also moves the body into the shadow's
+    # row. Callers move the content with it.
+    def raised(self, x, y, w, h, face, *, latched=False, down=False, r=2):
+        if down:
+            y += 1
+        elif not latched:
+            self.hline(x + r, y + h, w - 2 * r, self.theme.shadow)
+        self.frame(x, y, w, h, self.theme.ink, face, r)
+
+    # Draw a pattern of strings: "." is transparent, "#" is col, "o" is face,
+    # and a hex digit is that palette index
+    def icon(self, x, y, pattern, col, face=None):
+        for j, row in enumerate(pattern):
+            for i, pixel in enumerate(row):
+                if pixel == "#":
+                    self.pset(x + i, y + j, col)
+                elif pixel == "o":
+                    if face is not None:
+                        self.pset(x + i, y + j, face)
+                elif pixel != ".":
+                    self.pset(x + i, y + j, int(pixel, 16))
+
+    # Draw a pattern with its drawn pixels centered in the box
+    def icon_in(self, x, y, w, h, pattern, col, face=None):
+        bx, by, bw, bh = ink_box(tuple(pattern))
+        self.icon(x + (w - bw) // 2 - bx, y + (h - bh) // 2 - by, pattern, col, face)
+
+    def arrow_down(self, x, y, col):
+        for k in range(3):
+            self.hline(x + k, y + k, 5 - 2 * k, col)
+
+    def dashed_rect(self, x, y, w, h, col1, col2, phase=0):
+        for i in range(w):
+            col = col1 if (i + phase) // 2 % 2 == 0 else col2
+            self.pset(x + i, y, col)
+            self.pset(x + i, y + h - 1, col)
+        for j in range(h):
+            col = col1 if (j + phase) // 2 % 2 == 0 else col2
+            self.pset(x, y + j, col)
+            self.pset(x + w - 1, y + j, col)
 
 
-@lru_cache(maxsize=256)
-def ink_bounds(pattern):
-    pixels = [
+# Where an icon pattern actually draws: (x, y, w, h)
+@lru_cache(maxsize=512)
+def ink_box(pattern):
+    points = [
         (x, y)
         for y, row in enumerate(pattern)
         for x, pixel in enumerate(row)
         if pixel != "."
     ]
-    if not pixels:
+    if not points:
         return 0, 0, 0, 0
-    xs, ys = zip(*pixels)
+    xs, ys = zip(*points)
     return min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
 
 
-class Canvas:
-    """A widget draws in local pixels, clipped by its ancestors."""
+# The pixels of a drop shadow as (x, y, length) rows, relative to the shape.
+# Only what lies below the top corner and right of the left one is kept, so no
+# pixel sticks to those corners.
+@lru_cache(maxsize=64)
+def _shadow_runs(w, h, r, d):
+    side = len(_CORNERS[r][1]) + 1
+    candidates = [
+        (px, py) for py in range(side + 1, h + d) for px in range(w - side, w + d)
+    ]
+    candidates += [
+        (px, py) for py in range(h - side, h + d) for px in range(side + 1, w - side)
+    ]
+    pixels = sorted(
+        (py, px)
+        for px, py in candidates
+        if _inside_shape(px, py, d, d, w, h, r)
+        and not _inside_shape(px, py, 0, 0, w, h, r)
+    )
 
-    def __init__(self, image, theme):
-        self.theme = theme
-        self.image = image
-
-    def __getattr__(self, name):
-        return getattr(self.image, name)
-
-    def frame(self, x, y, w, h, fill=7, edge=1, radius=1, square=None):
-        if w <= 0 or h <= 0:
-            return
-        if not radius or w < 3 or h < 3:
-            if fill is not None:
-                self.image.rect(x, y, w, h, fill)
-            self.image.rectb(x, y, w, h, edge)
-            return
-        left = square == "left"
-        right = square == "right"
-        r = min(2, radius)
-        if fill is not None:
-            self.image.rect(x + 1, y + 1, w - 2, h - 2, fill)
-        self.image.line(
-            x + (0 if left else r), y, x + w - 1 - (0 if right else r), y, edge
-        )
-        self.image.line(
-            x + (0 if left else r),
-            y + h - 1,
-            x + w - 1 - (0 if right else r),
-            y + h - 1,
-            edge,
-        )
-        self.image.line(
-            x, y + (1 if left else r), x, y + h - 1 - (1 if left else r), edge
-        )
-        self.image.line(
-            x + w - 1,
-            y + (1 if right else r),
-            x + w - 1,
-            y + h - 1 - (1 if right else r),
-            edge,
-        )
-        if r == 2:
-            for xx in ([] if left else [x + 1]) + ([] if right else [x + w - 2]):
-                for yy in (y + 1, y + h - 2):
-                    self.image.pset(xx, yy, edge)
-
-    def arrow_down(self, x, y, ink):
-        for i in range(3):
-            self.image.line(x + i, y + i, x + 4 - i, y + i, ink)
-
-    def shadow(self, w, h, color, d=1):
-        # The shadow falls right and down, clear of the two leading corners.
-        for i in range(d):
-            self.image.line(w + i, 2 + i, w + i, h - 2 + i, color)
-            self.image.line(2 + i, h + i, w - 2 + i, h + i, color)
-            self.image.pset(w - 1 + i, h - 1 + i, color)
-            self.image.pset(w + i, h - 1 + i, color)
-            self.image.pset(w - 1 + i, h + i, color)
-
-    def icon(self, x, y, w, h, pattern, ink=1, face=7):
-        if not pattern:
-            return
-        bx, by, bw, bh = ink_bounds(tuple(pattern))
-        left = x + (w - bw) // 2 - bx
-        top = y + (h - bh) // 2 - by
-        for j, row in enumerate(pattern):
-            for i, pixel in enumerate(row):
-                if pixel != ".":
-                    color = (
-                        ink
-                        if pixel == "#"
-                        else face
-                        if pixel == "o"
-                        else int(pixel, 16)
-                    )
-                    self.image.pset(left + i, top + j, color)
+    runs = []
+    for py, px in pixels:
+        if runs and runs[-1][1] == py and runs[-1][0] + runs[-1][2] == px:
+            runs[-1][2] += 1
+        else:
+            runs.append([px, py, 1])
+    return tuple(tuple(run) for run in runs)
 
 
-def draw_tree(root, target):
-    # All camera and clip changes below belong to this root's private surface.
-    if not root.visible or root.width <= 0 or root.height <= 0:
-        return
-    target = pyxel.screen if target is None else target
-    surface = getattr(root, "_surface", None)
-    if not surface or (surface.width, surface.height) != (root.width, root.height):
-        surface = root._surface = pyxel.Image(root.width, root.height)
-    rx, ry = root.origin
-    surface.clip()
-    surface.camera()
-    surface.pal()
-    surface.blt(0, 0, target, rx, ry, root.width, root.height)
-    canvas = Canvas(surface, getattr(root, "theme", DEFAULT_THEME))
-
-    def render(node, bounds):
-        if not node.visible:
-            return
-        child_clip = intersection(bounds, node.bounds)
-        x, y, w, h = node.bounds
-        right, bottom = node.paint_outset
-        clip = intersection(bounds, (x, y, w + right, h + bottom))
-        if not clip[2] or not clip[3]:
-            return
-        x, y = node.origin
-        surface.clip(clip[0] - rx, clip[1] - ry, clip[2], clip[3])
-        surface.camera(rx - x, ry - y)
-        node.on_draw(canvas)
-        for child in node.children:
-            render(
-                child, clip if getattr(node, "overflow_shadow", False) else child_clip
-            )
-        if root._router and root.router.keyboard and node.focused:
-            surface.clip(bounds[0] - rx, bounds[1] - ry, bounds[2], bounds[3])
-            surface.camera(rx - x, ry - y)
-            canvas.frame(
-                -1, -1, node.width + 2, node.height + 2, None, canvas.theme.accent, 2
-            )
-
-    render(root, root.bounds)
-    surface.camera()
-    surface.clip()
-    if hasattr(target, "_composite_ui"):
-        target._composite_ui(rx, ry, surface)
-    else:
-        target.blt(rx, ry, surface, 0, 0, root.width, root.height)
+def _inside_shape(px, py, x, y, w, h, r):
+    if not (x <= px < x + w and y <= py < y + h):
+        return False
+    edge, rows = _CORNERS[r]
+    j = min(py - y, y + h - 1 - py)
+    k = edge if j == 0 else (min(rows[j - 1][0]) if j <= len(rows) else 0)
+    return x + k <= px < x + w - k

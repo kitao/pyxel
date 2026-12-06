@@ -2,820 +2,898 @@ import math
 
 import pyxel
 
-from .events import Property
+from .drawing import ink_box
+from .properties import Property
 from .widget import Widget
 
-ENTER = (pyxel.KEY_RETURN, pyxel.KEY_KP_ENTER)
-ACTIVATE = (*ENTER, pyxel.KEY_SPACE)
+ENTER_KEYS = (pyxel.KEY_RETURN, pyxel.KEY_KP_ENTER)
+ACTIVATE_KEYS = (*ENTER_KEYS, pyxel.KEY_SPACE)
 
 
 class Label(Widget):
-    text = Property("")
+    # Variables:
+    #   text
+    #   color
+    #
+    # Events:
+    #   none
 
-    def __init__(self, *args, text="", color=1, **kwargs):
-        kwargs.setdefault("width", max(0, len(text) * 4 - 1)) if len(args) < 3 else None
-        kwargs.setdefault("height", 7) if len(args) < 4 else None
-        super().__init__(*args, **kwargs)
+    kind = "label"
+    text = Property("")
+    color = Property(None)
+
+    def __init__(self, text="", *, color=None, **kw):
+        super().__init__(**kw)
         self.text, self.color = text, color
 
-    def on_draw(self, c):
-        c.text(0, (self.height - 5) // 2, self.text, self.color)
+    def preferred_size(self):
+        theme = self.theme
+        return theme.text_width(self.text), theme.control_height
+
+    def on_draw(self, g):
+        theme = self.theme
+        color = self.color if self.color is not None else theme.ink
+        if not self.enabled:
+            color = theme.muted
+        g.text(0, (self.height - theme.text_height) // 2, self.text, color)
 
 
+# Press and release over it to click; moving off before release cancels. With
+# repeat=True it clicks on press and keeps clicking while held. A focused
+# button also clicks with Space or Enter.
 class Button(Widget):
-    interactive = focusable = True
-    events = ("on_release",)
-    pressed = Property(False)
-    flash = 0.0
-    text = Property("")
+    # Variables:
+    #   text
+    #   icon
+    #   latched
+    #   pressed
+    #   hovered
+    #
+    # Events:
+    #   click
 
-    def __init__(
-        self,
-        *args,
-        text="",
-        icon=None,
-        primary=False,
-        flat=False,
-        repeat=False,
-        cancel=False,
-        **kwargs,
-    ):
-        if len(args) < 3:
-            kwargs.setdefault("width", max(15, len(text) * 4 + 8))
-        if len(args) < 4:
-            kwargs.setdefault("height", 15)
-        super().__init__(*args, **kwargs)
-        self.text, self.icon, self.primary, self.flat, self.repeat = (
-            text,
-            icon,
-            primary,
-            flat,
-            repeat,
-        )
-        self.cancel_action = cancel
+    events = ("click",)
+    text = Property("")
+    icon = Property(None)
+    latched = Property(False)  # Drawn as a toggle that is on
+    pressed = Property(False)  # Held down by a pointer over it or by a key
+    hovered = Property(False)
+    focusable = True
+    outset = (0, 0, 0, 1)
+
+    def __init__(self, text="", *, icon=None, primary=False, repeat=False, **kw):
+        super().__init__(**kw)
+        self.text, self.icon = text, icon
+        self.primary, self.repeat = primary, repeat
         self._press = None
-        self._delay = 0
+        self._held_frames = 0
+        self._flash = 0
+
+    @property
+    def kind(self):
+        if self.icon is not None and not self.text:
+            width = self.fixed_width
+            if width is None or width == self.theme.icon_width:
+                return "icon"
+        return "control"
+
+    @property
+    def yields_to_pan(self):
+        return not self.repeat
+
+    def preferred_size(self):
+        theme = self.theme
+        if self.icon is not None and not self.text:
+            return theme.icon_width, theme.control_height
+        for width in (theme.wide_width, theme.long_width, theme.chip_width):
+            if len(self.text) <= self.text_chars(width):
+                return width, theme.control_height
+        return theme.chip_width, theme.control_height
+
+    def text_chars(self, width):
+        theme = self.theme
+        return (width - 2 * (1 + theme.pad) + 1) // theme.char_width
+
+    # Activation
 
     def activate(self):
-        from .animation import Animation
+        self._flash = self.theme.flash_frames
+        self.on_click()
+        self.dispatch("click")
 
-        self.flash = 1.0
-        Animation(duration=0.08, flash=0).start(self)
-        self.dispatch("on_release")
+    # Respond to a click before listeners are told, as subclasses need
+    def on_click(self):
+        pass
+
+    def _start(self, press):
+        self._press = press
+        self.pressed = True
+        self._held_frames = 0
+        if self.repeat or self.theme.activate_on_press:
+            self.activate()
+
+    def _end(self):
+        self._press = None
+        self.pressed = False
+
+    # Event handlers
 
     def on_pointer_down(self, e):
-        if e.device != "touch" and getattr(self, "opens_on_press", False):
-            self.activate()
-            return True
         if self._press is None:
-            self._press = ("pointer", e.pointer)
-            self._repeat_started = False
-            e.grab(self)
-            self._delay = 0.3
-            self.pressed = True
-            if self.repeat and self._press is not None and e.device != "touch":
-                self._repeat_started = True
-                self.activate()
+            self._start(("pointer", e.pointer.id))
         return True
 
     def on_pointer_move(self, e):
-        if self._press == ("pointer", e.pointer):
-            self.pressed = self.inside(e.x, e.y)
+        if self._press == ("pointer", e.pointer.id):
+            self.pressed = self.contains(e.x, e.y)
         return True
 
     def on_pointer_up(self, e):
-        if self._press == ("pointer", e.pointer):
-            inside = self.inside(e.x, e.y)
-            self._press = None
-            self.pressed = False
-            if (
-                inside
-                and (self.cancel_action or not self.focusable or self.request_focus())
-                and (not self.repeat or not self._repeat_started)
-            ):
+        if self._press == ("pointer", e.pointer.id):
+            self._end()
+            immediate = self.repeat or self.theme.activate_on_press
+            if self.contains(e.x, e.y) and not immediate:
                 self.activate()
         return True
 
     def on_pointer_cancel(self, e):
-        if self._press == ("pointer", e.pointer):
-            self._press = None
-            self.pressed = False
+        if self._press == ("pointer", e.pointer.id):
+            self._end()
+        return True
+
+    def on_pointer_enter(self, e):
+        self.hovered = True
+
+    def on_pointer_leave(self, e):
+        self.hovered = False
 
     def on_key_down(self, e):
-        if e.key not in ACTIVATE:
+        if e.key not in ACTIVATE_KEYS or e.control:
             return False
         if self._press is None:
-            self._press = ("key", e.key)
-            self.pressed = True
-            self._delay = 0.3
-            if self.repeat and self._press is not None:
-                self.activate()
+            self._start(("key", e.key))
         return True
 
     def on_key_up(self, e):
         if self._press == ("key", e.key):
-            self._press = None
-            self.pressed = False
-            if not self.repeat:
+            self._end()
+            if not self.repeat and not self.theme.activate_on_press:
                 self.activate()
         return True
 
     def on_key_cancel(self, e):
         if self._press == ("key", e.key):
-            self._press = None
-            self.pressed = False
+            self._end()
+        return True
 
-    def on_update(self, dt):
+    def on_update(self):
+        if self._flash:
+            self._flash -= 1
         if self.repeat and self.pressed:
-            self._delay -= dt
-            if self._delay <= 0:
-                self._delay = 0.06
-                if self.router.commit_focus(self):
-                    self._repeat_started = True
-                    if self._press[0] == "pointer":
-                        self.router.touches.pop(self._press[1], None)
-                    self.activate()
+            theme = self.theme
+            self._held_frames += 1
+            held = self._held_frames - theme.hold_frames
+            if held >= 0 and held % theme.repeat_frames == 0:
+                self.activate()
 
-    paint_outset = (0, 1)
+    # Drawing
 
-    def draw_face(self, c, *, latched=False, down=False):
-        theme = c.theme
+    @property
+    def down(self):
+        return self.pressed or self._flash > 0
+
+    # Draw the body for the current state; return (ink, face, dy)
+    def draw_body(self, g, inverted=None):
+        theme = self.theme
         if not self.enabled:
-            c.frame(0, 0, self.width, self.height, theme.face, theme.muted, 2)
+            g.frame(0, 0, self.width, self.height, theme.muted, theme.face, 2)
             return theme.muted, theme.face, 0
-        inverted = latched or (self.primary != down)
+
+        down = self.down
+        if inverted is None:
+            inverted = self.latched or (self.primary != down)
+        face = theme.ink if inverted else theme.face
+        g.raised(0, 0, self.width, self.height, face, latched=self.latched, down=down)
         ink, face = (theme.face, theme.ink) if inverted else (theme.ink, theme.face)
-        offset = int(down)
-        if not latched and not down:
-            c.line(2, self.height, self.width - 3, self.height, theme.muted)
-        c.frame(0, offset, self.width, self.height, face, theme.ink, 2)
-        return ink, face, offset
+        return ink, face, 1 if down else 0
 
-    def on_draw(self, c):
-        latched = getattr(self, "value", False) is True or getattr(
-            self, "latched", False
-        )
-        if self.flat:
-            ink = getattr(
-                self,
-                "text_color",
-                c.theme.muted
-                if not self.enabled
-                else c.theme.accent
-                if self.primary
-                else c.theme.ink,
-            )
-            face, y = c.theme.face, 0
-        else:
-            ink, face, y = self.draw_face(
-                c, latched=latched, down=self.pressed or self.flash > 0.3
-            )
-        if self.icon:
-            c.icon(0, y, self.width, self.height, self.icon, ink, face)
-        else:
-            c.text(
-                4
-                if getattr(self, "left_align", False)
-                else (self.width - 4 * len(self.text) + 1) // 2,
-                (self.height - 5) // 2 + y,
-                self.text,
-                ink,
-            )
+    def on_draw(self, g):
+        ink, face, dy = self.draw_body(g)
+        self.draw_content(g, ink, face, dy)
 
-
-class ActionArea(Button):
-    """One independently focusable action in a control with a shared outline."""
-
-    def on_draw(self, c):
-        pass
-
-
-class SplitButton(Button):
-    events = ("on_menu",)
-    interactive = focusable = False
-
-    def __init__(self, *args, icon, menu_hint="", **kwargs):
-        super().__init__(*args, icon=icon, **kwargs)
-        self.main = self.add_widget(
-            ActionArea(0, 0, self.height, self.height, hint=self.hint, name=self.name)
-        )
-        self.arrow = self.add_widget(
-            ActionArea(
-                self.height,
-                0,
-                self.width - self.height,
-                self.height,
-                hint=menu_hint,
-                name=self.name + " menu",
-            )
-        )
-        self.main.bind(on_release=lambda _: self.dispatch("on_release"))
-        self.arrow.opens_on_press = True
-        self.arrow.bind(on_release=lambda _: self.dispatch("on_menu"))
-
-    def on_draw(self, c):
-        opened = any(anchor is self for _, anchor, _ in self.router.overlays)
-        ink, face, y = self.draw_face(
-            c,
-            latched=opened,
-            down=self.main.pressed or self.main.flash > 0.3 or self.arrow.pressed,
-        )
-        w = self.height
-        c.icon(1, 1 + y, w - 2, w - 2, self.icon, ink, face)
-        c.line(w, 3 + y, w, self.height - 4 + y, ink)
-        x = w + (self.width - w - 5) // 2 + 1
-        c.arrow_down(x, 6 + y, ink)
+    def draw_content(self, g, ink, face, dy):
+        theme = self.theme
+        if self.icon is not None:
+            g.icon_in(1, 1 + dy, self.width - 2, self.height - 2, self.icon, ink, face)
+        if self.text:
+            text = fit(self.text, self.text_chars(self.width))
+            x = (self.width - theme.text_width(text) + 1) // 2
+            g.text(x, (self.height - theme.text_height) // 2 + dy, text, ink)
 
 
 class ToggleButton(Button):
+    # Variables:
+    #   value
+    #   text
+    #   icon
+    #
+    # Events:
+    #   click
+
     value = Property(False)
 
-    def activate(self):
+    def __init__(self, text="", *, value=False, **kw):
+        super().__init__(text, **kw)
+        self.value = value
+        self.latched = value
+        self.bind(value=lambda _, v: setattr(self, "latched", v))
+
+    def on_click(self):
         self.value = not self.value
-        super().activate()
 
 
-class CheckBox(ToggleButton):
-    def on_draw(self, c):
-        y = (self.height - 9) // 2
-        c.frame(0, y, 9, 9, 7)
+# A button whose pressed state is the value, for a momentary view.
+class HoldButton(Button):
+    # Variables:
+    #   pressed
+    #   text
+    #   icon
+    #
+    # Events:
+    #   none
+
+    def activate(self):
+        pass
+
+    def on_draw(self, g):
+        ink, face, dy = self.draw_body(g, inverted=self.pressed)
+        self.draw_content(g, ink, face, dy)
+
+
+class CheckBox(Button):
+    # Variables:
+    #   value
+    #   text
+    #
+    # Events:
+    #   click
+
+    value = Property(False)
+    outset = (0, 0, 0, 0)
+
+    def __init__(self, text="", *, value=False, **kw):
+        super().__init__(text, **kw)
+        self.value = value
+
+    def preferred_size(self):
+        theme = self.theme
+        extra = theme.pad + theme.text_width(self.text) if self.text else 0
+        return 9 + extra, theme.control_height
+
+    def on_click(self):
+        self.value = not self.value
+
+    def on_draw(self, g):
+        theme = self.theme
+        ink = theme.ink if self.enabled else theme.muted
+        top = (self.height - 9) // 2
+        g.frame(0, top, 9, 9, ink, theme.face)
         if self.value:
-            c.rect(2, y + 2, 5, 5, 1)
-        c.text(13, y + 2, self.text, 1 if self.enabled else 13)
-
-
-class SelectionGrid(Widget):
-    interactive = focusable = True
-    events = ("on_select", "on_activate")
-    value = Property(None)
-
-    def __init__(
-        self,
-        *args,
-        items,
-        columns,
-        cell_width,
-        cell_height,
-        paint,
-        drag_data=None,
-        repeat=False,
-        **kwargs,
-    ):
-        super().__init__(*args, **kwargs)
-        self.items = tuple(items)
-        self.columns, self.cell_width, self.cell_height = (
-            columns,
-            cell_width,
-            cell_height,
-        )
-        self.paint = paint
-        self.drag_data, self.repeat = drag_data, repeat
-        self._pointer = None
-        self._pending = None
-
-    def item_at(self, x, y):
-        if not self.inside(x, y) or x // self.cell_width >= self.columns:
-            return None
-        i = y // self.cell_height * self.columns + x // self.cell_width
-        return self.items[i] if i < len(self.items) else None
-
-    def click_target(self, x, y):
-        ox, oy = self.origin
-        return self.item_at(x - ox, y - oy)
-
-    def select(self, item):
-        if item is not None:
-            self.value = item
-            self.dispatch("on_select", item)
-
-    def on_pointer_down(self, e):
-        if self._pointer is None:
-            self._pointer = e.pointer
-            e.grab(self)
-            self._pending = self.item_at(e.x, e.y)
-            self._hold_time = 0.3
-            self._repeated = False
-            if self.drag_data and self._pending is not None:
-                e.offer_drag(self, self.drag_data(self._pending))
-            if e.device != "touch":
-                self.request_focus()
-                self.select(self._pending)
-        return True
-
-    def on_pointer_move(self, e):
-        if self._pointer == e.pointer:
-            item = self.item_at(e.x, e.y)
-            if self.drag_data:
-                if item != self._pending:
-                    self._hold_time = None
-                return True
-            if item != self._pending:
-                self._hold_time = 0.3
-                self._pending = item
-                if e.device != "touch":
-                    self.select(item)
-        return True
-
-    def on_pointer_up(self, e):
-        if self._pointer == e.pointer:
-            self._pointer = None
-            item = self.item_at(e.x, e.y)
-            if self.drag_data and item != self._pending:
-                item = None
-            self._pending = None
-            if item is not None:
-                self.request_focus()
-                if e.device == "touch":
-                    self.select(item)
-                if not self._repeated:
-                    self.dispatch("on_activate", item)
-        return True
-
-    def on_update(self, dt):
-        if (
-            self.repeat
-            and self._pointer is not None
-            and self._pending is not None
-            and self._hold_time is not None
-        ):
-            self._hold_time -= dt
-            if self._hold_time <= 0:
-                if not self.router.commit_focus(self):
-                    self._hold_time = None
-                    return
-                self._repeated = True
-                self.router.touches.pop(self._pointer, None)
-                self.router.drags.cancel(self._pointer)
-                self._hold_time = 0.06
-                self.dispatch("on_activate", self._pending)
-
-    def on_pointer_cancel(self, e):
-        if self._pointer == e.pointer:
-            self._pointer = self._pending = None
-
-    def on_key_down(self, e):
-        delta = {
-            pyxel.KEY_LEFT: -1,
-            pyxel.KEY_RIGHT: 1,
-            pyxel.KEY_UP: -self.columns,
-            pyxel.KEY_DOWN: self.columns,
-        }
-        if self.items and e.key in delta:
-            i = self.items.index(self.value) if self.value in self.items else 0
-            self.select(self.items[max(0, min(len(self.items) - 1, i + delta[e.key]))])
-            return True
-        if self.value is not None and e.key in ACTIVATE:
-            self.dispatch("on_activate", self.value)
-            return True
-        return False
-
-    def on_draw(self, c):
-        for i, item in enumerate(self.items):
-            x = i % self.columns * self.cell_width
-            y = i // self.columns * self.cell_height
-            if y >= self.height:
-                break
-            self.paint(
-                c, item, x, y, self.cell_width, self.cell_height, item == self.value
+            g.rect(2, top + 2, 5, 5, ink)
+        if self.text:
+            g.text(
+                9 + theme.pad, (self.height - theme.text_height) // 2, self.text, ink
             )
 
 
-class ToolGroup(SelectionGrid):
-    paint_outset = (0, 1)
+# Plain text that switches a rarely used mode. Without a frame it does not
+# invite a click; off and disabled both look muted.
+class TextToggle(Button):
+    # Variables:
+    #   value
+    #   text
+    #
+    # Events:
+    #   click
 
-    def __init__(self, x, y, tools, *, value, vertical=True, **kwargs):
-        self.vertical = vertical
-        self.symbols = dict(tools)
-        extent = 14 * len(tools) + 1
-        super().__init__(
-            x,
-            y,
-            15 if vertical else extent,
-            extent if vertical else 15,
-            items=self.symbols,
-            columns=1 if vertical else len(tools),
-            cell_width=15 if vertical else 14,
-            cell_height=14 if vertical else 15,
-            paint=self.paint_tool,
-            **kwargs,
-        )
+    kind = "label"
+    value = Property(False)
+    outset = (0, 0, 0, 0)
+
+    def __init__(self, text="", *, value=False, **kw):
+        super().__init__(text, **kw)
         self.value = value
 
-    def paint_tool(self, c, item, x, y, w, h, selected):
-        if x:
-            c.line(x, 1, x, 13, c.theme.muted)
-        if y:
-            c.line(1, y, 13, y, c.theme.muted)
-        ink, face = c.theme.ink, c.theme.face
-        if selected:
-            c.rect(x + 1, y + 1, 13, 13, ink)
-            ink, face = face, ink
-        c.icon(x + 1, y + 1, 13, 13, self.symbols[item], ink, face)
+    def preferred_size(self):
+        theme = self.theme
+        return theme.text_width(self.text), theme.control_height
 
-    def on_draw(self, c):
-        c.line(2, self.height, self.width - 3, self.height, c.theme.muted)
-        c.frame(0, 0, self.width, self.height, c.theme.face, c.theme.ink, 2)
-        super().on_draw(c)
+    def on_click(self):
+        self.value = not self.value
+
+    def on_draw(self, g):
+        theme = self.theme
+        color = theme.accent if self.value and self.enabled else theme.muted
+        g.text(0, (self.height - theme.text_height) // 2, self.text, color)
 
 
-class Slider(Widget):
-    cursor = "hand"
-    interactive = focusable = True
-    allow_scroll = False
-    value = Property(0)
-    events = ("on_commit",)
+class Link(Button):
+    # Variables:
+    #   text
+    #   color
+    #
+    # Events:
+    #   click
 
-    def __init__(self, *args, min=0, max=1, step=1, value=0, **kwargs):
-        if len(args) < 3:
-            kwargs.setdefault("width", 63)
-        if len(args) < 4:
-            kwargs.setdefault("height", 11)
-        super().__init__(*args, **kwargs)
-        self.min, self.max, self.step, self.value = min, max, step, value
-        self._pointer = None
-        self._start = value
+    kind = "label"
+    color = Property(None)
+    outset = (0, 0, 0, 0)
 
-    def set_value(self, v):
-        self.value = max(
-            self.min,
-            min(self.max, self.min + round((v - self.min) / self.step) * self.step),
-        )
+    def __init__(self, text="", *, color=None, **kw):
+        super().__init__(text, **kw)
+        self.color = color
 
-    def on_pointer_down(self, e):
-        if self._pointer is None:
-            self._pointer = e.pointer
-            self._start = self.value
-            at = int(
-                (self.width - 5)
-                * (self.value - self.min)
-                / max(self.step, self.max - self.min)
-            )
-            self._grip = e.x - at if at <= e.x < at + 5 else 2
-            self._start_x = e.x if at <= e.x < at + 5 else None
-            self.request_focus()
-            e.grab(self)
-            self.on_pointer_move(e)
-        return True
+    def preferred_size(self):
+        theme = self.theme
+        return theme.text_width(self.text), theme.control_height
 
-    def on_pointer_move(self, e):
-        if e.pointer == self._pointer:
-            self.set_value(
-                self._start
-                if e.x == self._start_x
-                else self.min
-                + (self.max - self.min) * (e.x - self._grip) / max(1, self.width - 5)
-            )
-        return True
-
-    def finish_edit(self):
-        if self._pointer is not None:
-            self._pointer = None
-            if self.value != self._start:
-                self.dispatch("on_commit", self.value)
-        return True
-
-    def on_pointer_up(self, e):
-        if e.pointer == self._pointer:
-            self.on_pointer_move(e)
-            self.finish_edit()
-        return True
-
-    def cancel_edit(self):
-        if self._pointer is not None:
-            self._pointer = None
-            self.value = self._start
-
-    def on_pointer_cancel(self, e):
-        if e.pointer == self._pointer:
-            self.cancel_edit()
-
-    def on_key_down(self, e):
-        moves = {
-            pyxel.KEY_LEFT: -1,
-            pyxel.KEY_DOWN: -1,
-            pyxel.KEY_RIGHT: 1,
-            pyxel.KEY_UP: 1,
-        }
-        if e.key in moves:
-            old = self.value
-            self.set_value(old + moves[e.key] * self.step)
-            if old != self.value:
-                self.dispatch("on_commit", self.value)
-            return True
-        return False
-
-    def on_draw(self, c):
-        y = self.height // 2
-        c.line(0, y, self.width - 1, y, 1)
-        x = int(
-            (self.width - 5)
-            * (self.value - self.min)
-            / max(self.step, self.max - self.min)
-        )
-        c.frame(x, 0, 5, self.height, 1)
+    def on_draw(self, g):
+        theme = self.theme
+        if not self.enabled:
+            color = theme.muted
+        elif self.hovered or self.pressed:
+            color = theme.accent
+        else:
+            color = theme.ink if self.color is None else self.color
+        g.text(0, (self.height - theme.text_height) // 2, self.text, color)
 
 
-class TextInput(Widget):
-    cursor = "ibeam"
-    interactive = focusable = True
-    events = ("on_commit",)
+# A one-line entry. A press starts editing with everything selected. Enter or
+# Tab confirms, Esc cancels; Esc on an entry left as it was goes on to close
+# the popup it is in. An entry that does not parse stays red and is not
+# confirmed; input that would act elsewhere waits for it.
+class TextField(Widget):
+    # Variables:
+    #   value
+    #
+    # Events:
+    #   commit (value)
+
+    events = ("commit",)
     value = Property("")
-    draft = Property(None)
+    focusable = True
+    cursor = "ibeam"
+    outset = (1, 1, 1, 1)
 
-    def __init__(self, *args, value="", **kwargs):
-        super().__init__(*args, **kwargs)
+    def __init__(self, value="", *, chars=8, allowed=None, upper=False, **kw):
+        super().__init__(**kw)
         self.value = value
+        self.chars, self.allowed, self.upper = chars, allowed, upper
         self.draft = None
         self.caret = 0
-        self.selected = False
-        self.invalid = False
-        self.composition = ""
+        self.fresh = False  # The whole draft is selected and typing replaces it
+        self.blink = 0
 
-    def _changed(self, name, value):
-        if name == "value" and getattr(self, "draft", None) is not None:
-            self.cancel_edit()
-        super()._changed(name, value)
+    def preferred_size(self):
+        theme = self.theme
+        return self.field_width(), theme.control_height
 
-    def display(self, value):
+    def field_width(self):
+        return 5 + self.chars * self.theme.char_width
+
+    # Conversion
+
+    def format(self, value):
         return str(value)
 
+    # Return the value of text, or raise ValueError
     def parse(self, text):
         return text
 
-    def begin(self):
-        if self.draft is None:
-            self.draft = self.display(self.value)
-            self.caret = len(self.draft)
-            self.selected = True
-            self.invalid = False
+    def untouched(self):
+        return self.draft is None or self.draft == self.format(self.value)
 
-    def on_pointer_down(self, e):
-        if e.device == "touch":
-            e.grab(self)
-        elif self.request_focus():
-            self.begin()
-        return True
-
-    def on_pointer_up(self, e):
-        if e.device == "touch" and e.clicks and self.request_focus():
-            self.begin()
-        return True
-
-    def on_text(self, e):
-        self.begin()
-        if self.selected:
-            self.draft = ""
-            self.caret = 0
-            self.selected = False
-        self.draft = self.draft[: self.caret] + e.text + self.draft[self.caret :]
-        self.caret += len(e.text)
-        self.composition = ""
-        self.invalid = False
-        return True
-
-    def on_replace_text(self, e):
-        self.draft = e.text
-        self.caret = max(0, min(len(e.text), e.caret))
-        self.selected = False
-        self.invalid = False
-        self.composition = ""
-        return True
-
-    def on_composition(self, e):
-        self.begin()
-        self.composition = e.text
-        return True
-
-    def validate_edit(self):
-        if self.draft is None:
+    # An untouched draft stands for the value, even one that would not parse
+    def valid(self):
+        if self.untouched():
             return True
         try:
             self.parse(self.draft)
         except ValueError:
-            self.invalid = True
             return False
         return True
 
-    def finish_edit(self):
+    def invalid_hint(self):
+        return self.theme.phrase("invalid_text")
+
+    def alert(self):
+        return "" if self.valid() else self.invalid_hint()
+
+    # Editing
+
+    def begin_edit(self):
         if self.draft is None:
+            self.draft = self.format(self.value)
+            self.caret = len(self.draft)
+            self.fresh = True
+            self.blink = 0
+
+    def commit_edit(self):
+        if self.untouched():
+            self.draft = None
             return True
-        if not self.validate_edit():
+        try:
+            value = self.parse(self.draft)
+        except ValueError:
             return False
-        value = self.parse(self.draft)
-        self.cancel_edit()
+
+        self.draft = None
         if value != self.value:
             self.value = value
-            self.dispatch("on_commit", value)
+            self.dispatch("commit", value)
         return True
 
     def cancel_edit(self):
         self.draft = None
-        self.composition = ""
-        self.invalid = False
-        self.selected = False
 
-    def on_key_down(self, e):
-        if self.composition and e.key in (
-            *ENTER,
-            pyxel.KEY_ESCAPE,
-            pyxel.KEY_LEFT,
-            pyxel.KEY_RIGHT,
-        ):
-            return True
-        if e.key == pyxel.KEY_ESCAPE and self.draft is not None:
-            self.cancel_edit()
-            return True
-        if e.key in ENTER:
-            return not self.finish_edit() or not self.router.overlays
-        if e.key == pyxel.KEY_TAB:
-            return not self.finish_edit()
-        if e.control and e.key != pyxel.KEY_A:
-            return False
-        self.begin()
-        if e.control and e.key == pyxel.KEY_A:
-            self.selected = True
-        elif e.key in (pyxel.KEY_BACKSPACE, pyxel.KEY_DELETE):
-            if self.selected:
-                self.draft = ""
-                self.caret = 0
-            elif e.key == pyxel.KEY_BACKSPACE and self.caret:
-                self.draft = self.draft[: self.caret - 1] + self.draft[self.caret :]
-                self.caret -= 1
-            elif e.key == pyxel.KEY_DELETE:
-                self.draft = self.draft[: self.caret] + self.draft[self.caret + 1 :]
-            self.selected = False
-        elif e.key in (pyxel.KEY_LEFT, pyxel.KEY_RIGHT, pyxel.KEY_HOME, pyxel.KEY_END):
-            self.caret = {
-                pyxel.KEY_HOME: 0,
-                pyxel.KEY_END: len(self.draft),
-                pyxel.KEY_LEFT: max(0, self.caret - 1),
-                pyxel.KEY_RIGHT: min(len(self.draft), self.caret + 1),
-            }[e.key]
-            self.selected = False
-        return True
+    def insert(self, text):
+        self.begin_edit()
+        if self.upper:
+            text = text.upper()
+        if self.allowed is not None:
+            text = "".join(ch for ch in text if ch in self.allowed)
+        if not text:
+            return
 
-    def on_draw(self, c):
-        width = getattr(self, "field_width", self.width)
-        joined = getattr(self, "stepper", False)
-        c.frame(
-            0,
-            0,
-            width,
-            self.height,
-            c.theme.field,
-            c.theme.error if self.invalid else c.theme.ink,
-            2,
-            "right" if joined else None,
-        )
-        s = (
-            self.display(self.value)
-            if self.draft is None
-            else self.draft[: self.caret] + self.composition + self.draft[self.caret :]
-        )
-        count = max(1, (width - 5) // 4)
-        offset = max(0, self.caret - count + 1) if self.draft is not None else 0
-        y = (self.height - 5) // 2
-        x = (
-            3 + 4 * max(0, count - len(s))
-            if isinstance(self, NumberInput) and self.base != 16
-            else 3
-        )
-        if self.selected and self.focused:
-            c.rect(x, y - 1, min(len(s), count) * 4, 7, 6)
-        c.text(x, y, s[offset : offset + count], c.theme.ink)
-        if self.focused and self.draft is not None and not self.selected:
-            c.rect(x + (self.caret - offset) * 4, y - 1, 1, 7, 1)
+        if self.fresh:
+            self.draft, self.caret, self.fresh = "", 0, False
+        room = self.chars - len(self.draft)
+        text = text[: max(0, room)]
+        self.draft = self.draft[: self.caret] + text + self.draft[self.caret :]
+        self.caret += len(text)
+        self.blink = 0
 
+    # Event handlers
 
-class _StepArrow(ActionArea):
-    focusable = False
+    def on_focus(self):
+        self.begin_edit()
 
-    def __init__(self, x, y, delta):
-        direction = "Up" if delta > 0 else "Down"
-        super().__init__(
-            x,
-            y,
-            8,
-            7,
-            repeat=True,
-            hint=f"{direction} by 1 (Shift: 10), hold to repeat",
-        )
-        self.delta = delta
-        self.multiplier = 1
-
-    @property
-    def available(self):
-        field = self.parent
-        if self.delta > 0:
-            return field.max is None or field.value < field.max
-        return field.min is None or field.value > field.min
+    def on_blur(self):
+        self.draft = None
 
     def on_pointer_down(self, e):
-        if self.available and self._press is None:
-            self.multiplier = 10 if e.shift else 1
-            return super().on_pointer_down(e)
+        if e.device != "touch" and self.request_focus():
+            self.begin_edit()
         return True
 
-    def activate(self):
-        self.parent.step(self.delta * self.multiplier)
+    def on_pointer_up(self, e):
+        # A touch edits on a tap, so a drag over the field can still pan
+        if e.device == "touch" and self.contains(e.x, e.y) and self.request_focus():
+            self.begin_edit()
+        return True
 
+    def on_text(self, e):
+        self.insert(e.text)
+        return True
 
-class NumberInput(TextInput):
-    def __init__(
-        self,
-        *args,
-        value=0,
-        min=None,
-        max=None,
-        base=10,
-        decimals=0,
-        stepper=False,
-        **kwargs,
-    ):
-        super().__init__(*args, value=value, **kwargs)
-        self.min, self.max, self.base = min, max, base
-        self.stepper = stepper
-        self.decimals = decimals
-        self.field_width = self.width - 8 if stepper else self.width
-        self.arrows = []
-        if stepper:
-            for i, delta in enumerate((1, -1)):
-                self.arrows.append(
-                    self.add_widget(_StepArrow(self.field_width, i * 8, delta))
-                )
+    def on_key_down(self, e):
+        key = e.key
+        if key == pyxel.KEY_ESCAPE:
+            if self.draft is None:
+                return False
+            changed = not self.untouched()
+            self.cancel_edit()
+            self.root._state().set_focus(None)
+            return changed  # An untouched entry lets Esc close its popup
 
-    def on_wheel(self, e):
-        if self.stepper and not self.focused and e.dy:
-            if self.router.commit_focus(self) and self.router.active(self):
-                self.step(e.dy * (10 if e.shift else 1))
-            return True
+        if key in ENTER_KEYS or key == pyxel.KEY_TAB:
+            if not self.commit_edit():
+                return True
+            if key in ENTER_KEYS:
+                self.root._state().set_focus(None)
+            return False  # Enter may also confirm a dialog, Tab moves the focus
+
+        if e.control:
+            if key == pyxel.KEY_A:
+                self.begin_edit()
+                self.fresh = True
+                return True
+            return False
+
+        self.begin_edit()
+        if key in (pyxel.KEY_BACKSPACE, pyxel.KEY_DELETE):
+            if self.fresh:
+                self.draft, self.caret = "", 0
+            elif key == pyxel.KEY_BACKSPACE and self.caret:
+                self.draft = self.draft[: self.caret - 1] + self.draft[self.caret :]
+                self.caret -= 1
+            elif key == pyxel.KEY_DELETE:
+                self.draft = self.draft[: self.caret] + self.draft[self.caret + 1 :]
+        elif key in (pyxel.KEY_LEFT, pyxel.KEY_HOME):
+            self.caret = 0 if key == pyxel.KEY_HOME or self.fresh else self.caret - 1
+            self.caret = max(0, self.caret)
+        elif key in (pyxel.KEY_RIGHT, pyxel.KEY_END):
+            end = len(self.draft)
+            self.caret = end if key == pyxel.KEY_END or self.fresh else self.caret + 1
+            self.caret = min(end, self.caret)
+        else:
+            return False
+        self.fresh = False
+        self.blink = 0
+        return True
+
+    def on_update(self):
+        self.blink += 1
+
+    # Drawing
+
+    def right_aligned(self):
         return False
 
-    def step(self, delta):
-        if self.finish_edit():
-            v = self.value + delta
-            if self.min is not None:
-                v = max(self.min, v)
-            if self.max is not None:
-                v = min(self.max, v)
-            if v != self.value:
-                self.value = v
-                self.dispatch("on_commit", v)
+    def on_draw(self, g):
+        theme = self.theme
+        width = self.field_width()
+        editing = self.draft is not None and self.focused
+        valid = self.valid()
+        shown = self.draft if editing else self.format(self.value)
+        if not self.enabled:
+            border = ink = theme.muted
+        else:
+            border = theme.ink if valid or not editing else theme.alert
+            ink = theme.ink
 
-    def on_draw(self, c):
-        super().on_draw(c)
-        if not self.stepper:
-            return
-        x = self.field_width - 1
-        theme = c.theme
-        c.frame(
-            x,
-            0,
-            9,
-            15,
-            theme.face,
-            theme.ink if self.enabled else theme.muted,
-            2,
-            "left",
+        square = "right" if width < self.width else None
+        g.frame(0, 0, width, self.height, border, theme.field, 2, square)
+
+        shown = shown[-self.chars :] if len(shown) > self.chars else shown
+        tx = 3
+        if self.right_aligned():
+            tx += max(0, self.chars - len(shown)) * theme.char_width
+        ty = (self.height - theme.text_height) // 2
+        if editing and self.fresh and shown:
+            g.rect(tx - 1, ty - 2, len(shown) * theme.char_width + 1, 9, theme.ink)
+            g.text(tx, ty, shown, theme.field)
+        else:
+            g.text(tx, ty, shown, ink)
+
+        if editing and not self.fresh and self.blink // theme.caret_frames % 2 == 0:
+            g.vline(tx + self.caret * theme.char_width - 1, ty - 1, 7, theme.ink)
+        if editing and not valid:
+            g.rectb(-1, -1, width + 2, self.height + 2, theme.alert)
+
+
+# A number entry: kind is "int", "hex" (exactly chars digits), or "float". With
+# stepper=True, Classic Macintosh little arrows step by 1 (10 with Shift),
+# repeating while held, and the wheel steps while not editing.
+class NumberField(TextField):
+    # Variables:
+    #   value
+    #
+    # Events:
+    #   commit (value)
+
+    def __init__(
+        self,
+        value=0,
+        *,
+        chars=3,
+        min=None,
+        max=None,
+        kind="int",
+        decimals=2,
+        stepper=False,
+        **kw,
+    ):
+        if stepper and (kind != "int" or min is None or max is None):
+            raise ValueError("stepper requires kind 'int' with min and max")
+        allowed = {"hex": "0123456789ABCDEFabcdef", "float": "0123456789."}.get(
+            kind, "0123456789"
         )
-        c.line(x + 1, 7, x + 7, 7, theme.muted)
-        for i, part in enumerate(self.arrows):
-            top = 8 * i
-            down = part.pressed and self.enabled
-            if down:
-                c.rect(x + 1, top + (i == 0), 7, 6, theme.ink)
-            ink = (
-                theme.face
-                if down
-                else theme.ink
-                if part.available and self.enabled
-                else theme.muted
-            )
-            c.pset(x + 4, top + 3, ink)
-            c.line(
-                x + 3,
-                top + (4 if i == 0 else 2),
-                x + 5,
-                top + (4 if i == 0 else 2),
-                ink,
-            )
+        if kind != "hex" and (min is None or min < 0):
+            allowed += "-"
 
-    def edit_value(self):
-        return self.value if self.draft is None else self.parse(self.draft)
+        super().__init__(value, chars=chars, allowed=allowed, upper=kind == "hex", **kw)
+        self.number_kind, self.decimals = kind, decimals
+        self.min, self.max = min, max
+        self.stepper = stepper
+        self._step = None  # Pointer id and delta while an arrow is held
+        self._held_frames = 0
+
+    def preferred_size(self):
+        width, height = super().preferred_size()
+        return width + (self.theme.step_width if self.stepper else 0), height
+
+    # Conversion
+
+    # A value outside the range or wider than the field, as data may hold,
+    # shows as ? until replaced
+    def format(self, value):
+        if not self._in_range(value):
+            return "?"
+        if self.number_kind == "hex":
+            text = f"{value:0{self.chars}X}"
+        elif self.number_kind == "float":
+            text = f"{value:.{self.decimals}f}"
+        else:
+            text = str(value)
+        return text if len(text) <= self.chars else "?"
 
     def parse(self, text):
-        v = float(text) if self.decimals else int(text, self.base)
-        if self.decimals and not math.isfinite(v):
-            raise ValueError("Invalid number")
-        if (self.min is not None and v < self.min) or (
-            self.max is not None and v > self.max
-        ):
-            raise ValueError("Number outside range")
-        return v
+        try:
+            if self.number_kind == "hex":
+                if len(text) != self.chars:
+                    raise ValueError(text)
+                value = int(text, 16)
+            elif self.number_kind == "float":
+                value = float(text)
+                if not math.isfinite(value):
+                    raise ValueError(text)
+            else:
+                value = int(text)
+        except ValueError:
+            raise ValueError(text) from None
 
-    def display(self, value):
-        if self.decimals:
-            return f"{value:.{self.decimals}f}"
-        if self.base == 16:
-            return f"{value:0{max(1, (self.field_width - 5) // 4)}X}"
-        return str(value)
+        if not self._in_range(value):
+            raise ValueError(text)
+        return value
+
+    def _in_range(self, value):
+        return (self.min is None or value >= self.min) and (
+            self.max is None or value <= self.max
+        )
+
+    def invalid_hint(self):
+        theme = self.theme
+        values = {"chars": self.chars, "min": self.min, "max": self.max}
+        if self.number_kind == "hex":
+            key = "hex"
+        elif self.min is not None and self.max is not None:
+            key = "between"
+        elif self.min is not None:
+            key = "at_least"
+        elif self.max is not None:
+            key = "at_most"
+        else:
+            key = "number"
+        return theme.phrase("invalid", needed=theme.phrase(key, **values))
+
+    # Stepping
+
+    @property
+    def yields_to_pan(self):
+        return self._step is None
+
+    def can_step(self, delta):
+        if delta > 0:
+            return self.max is None or self.value < self.max
+        return self.min is None or self.value > self.min
+
+    def step(self, delta):
+        if not self.commit_edit():
+            return
+        value = self.value + delta
+        if self.min is not None:
+            value = max(self.min, value)
+        if self.max is not None:
+            value = min(self.max, value)
+        if value != self.value:
+            self.value = value
+            self.dispatch("commit", value)
+
+    def _arrow_at(self, x, y):
+        if not self.stepper or x < self.field_width() - 1:
+            return None
+        return 1 if y < self.height // 2 else -1
+
+    def hint_at(self, x, y):
+        arrow = self._arrow_at(x, y)
+        if arrow is not None:
+            theme = self.theme
+            direction = theme.phrase("up" if arrow > 0 else "down")
+            return theme.phrase("step", direction=direction)
+        return super().hint_at(x, y)
+
+    def cursor_at(self, x, y):
+        return None if self._arrow_at(x, y) is not None else self.cursor
+
+    # Event handlers
+
+    def on_pointer_down(self, e):
+        arrow = self._arrow_at(e.x, e.y)
+        if arrow is None:
+            return super().on_pointer_down(e)
+        if self._step is None and self.can_step(arrow):
+            self._step = (e.pointer.id, arrow * (10 if e.shift else 1))
+            self._held_frames = 0
+            self.step(self._step[1])
+        return True
+
+    def on_pointer_up(self, e):
+        if self._step and self._step[0] == e.pointer.id:
+            self._step = None
+            return True
+        return super().on_pointer_up(e)
+
+    def on_pointer_cancel(self, e):
+        if self._step and self._step[0] == e.pointer.id:
+            self._step = None
+        return True
+
+    def on_wheel(self, e):
+        if not self.stepper or self.draft is not None or not e.dy:
+            return False
+        self.step(e.dy * (10 if e.shift else 1))
+        return True
+
+    def on_update(self):
+        super().on_update()
+        if self._step is not None:
+            theme = self.theme
+            self._held_frames += 1
+            held = self._held_frames - theme.hold_frames
+            if held >= 0 and held % theme.repeat_frames == 0:
+                self.step(self._step[1])
+
+    # Drawing
+
+    def right_aligned(self):
+        return self.number_kind != "hex"
+
+    def on_draw(self, g):
+        super().on_draw(g)
+        if not self.stepper:
+            return
+
+        theme = self.theme
+        x = self.field_width() - 1
+        w = theme.step_width + 1
+        border = theme.ink if self.enabled else theme.muted
+        g.frame(x, 0, w, self.height, border, theme.face, 2, "left")
+        g.hline(x + 1, 7, w - 2, theme.muted)
+
+        held = self._step[1] if self._step else 0
+        for top, sign in ((0, 1), (8, -1)):
+            if held * sign > 0:
+                g.rect(x + 1, top + (1 if sign > 0 else 0), w - 2, 6, theme.ink)
+                ink = theme.face
+            elif self.enabled and self.can_step(sign):
+                ink = theme.ink
+            else:
+                ink = theme.muted
+            cx = x + w // 2
+            if sign > 0:
+                g.pset(cx, top + 3, ink)
+                g.hline(cx - 1, top + 4, 3, ink)
+            else:
+                g.hline(cx - 1, top + 2, 3, ink)
+                g.pset(cx, top + 3, ink)
+
+
+# Drag the thumb or press the track to set an integer value.
+class Slider(Widget):
+    # Variables:
+    #   value
+    #
+    # Events:
+    #   commit (value)
+
+    events = ("commit",)
+    value = Property(0)
+    focusable = True
+    cursor = "hand"
+    yields_to_pan = False
+
+    def __init__(self, value=0, *, min=0, max=1, **kw):
+        super().__init__(**kw)
+        self.min, self.max = min, max
+        self.value = value
+        self._drag = None
+
+    def preferred_size(self):
+        return 63, self.theme.control_height
+
+    def cursor_at(self, x, y):
+        return "grab" if self._drag else self.cursor
+
+    # Helpers
+
+    def _thumb_x(self, value):
+        span = max(1, self.max - self.min)
+        return int((self.width - 5) * (value - self.min) / span)
+
+    def _value_at(self, x):
+        span = max(1, self.max - self.min)
+        value = self.min + round(x * span / max(1, self.width - 5))
+        return max(self.min, min(self.max, value))
+
+    # Event handlers
+
+    def on_pointer_down(self, e):
+        if self._drag is not None:
+            return True
+        thumb = self._thumb_x(self.value)
+        on_thumb = thumb <= e.x < thumb + 5
+
+        # Holding the thumb keeps the value until it moves; a press on the
+        # track centers the thumb under the pointer
+        grip = e.x - thumb if on_thumb else 2
+        self._drag = (e.pointer.id, grip, self.value, e.x if on_thumb else None)
+        self.request_focus()
+        self.on_pointer_move(e)
+        return True
+
+    def on_pointer_move(self, e):
+        if self._drag and self._drag[0] == e.pointer.id:
+            _, grip, start, start_x = self._drag
+            self.value = start if e.x == start_x else self._value_at(e.x - grip)
+        return True
+
+    def on_pointer_up(self, e):
+        if self._drag and self._drag[0] == e.pointer.id:
+            self.on_pointer_move(e)
+            start = self._drag[2]
+            self._drag = None
+            if self.value != start:
+                self.dispatch("commit", self.value)
+        return True
+
+    def on_pointer_cancel(self, e):
+        if self._drag and self._drag[0] == e.pointer.id:
+            self.value = self._drag[2]
+            self._drag = None
+        return True
+
+    def on_key_down(self, e):
+        delta = {
+            pyxel.KEY_LEFT: -1,
+            pyxel.KEY_DOWN: -1,
+            pyxel.KEY_RIGHT: 1,
+            pyxel.KEY_UP: 1,
+        }.get(e.key)
+        if delta is None:
+            return False
+        value = max(self.min, min(self.max, self.value + delta))
+        if value != self.value:
+            self.value = value
+            self.dispatch("commit", value)
+        return True
+
+    # Drawing
+
+    def on_draw(self, g):
+        theme = self.theme
+        ink = theme.ink if self.enabled else theme.muted
+        g.hline(0, 7, self.width, ink)
+        x = self._thumb_x(self.value)
+        g.frame(x, 2, 5, 11, ink, ink)
+
+
+# A named place, such as a file or the way back: an icon, then the name.
+class Chip(Button):
+    # Variables:
+    #   text
+    #   icon
+    #   latched
+    #
+    # Events:
+    #   click
+
+    def preferred_size(self):
+        theme = self.theme
+        return theme.chip_width, theme.control_height
+
+    def draw_content(self, g, ink, face, dy):
+        theme = self.theme
+        x = 1 + theme.pad
+        if self.icon is not None:
+            _, _, w, _ = ink_box(tuple(self.icon))
+            g.icon_in(x, 1 + dy, w, self.height - 2, self.icon, ink, face)
+            x += w + theme.pad
+        room = (self.width - 4 - x + 1) // theme.char_width
+        g.text(
+            x, (self.height - theme.text_height) // 2 + dy, fit(self.text, room), ink
+        )
+
+
+def fit(text, chars):
+    return text[: max(0, chars)]

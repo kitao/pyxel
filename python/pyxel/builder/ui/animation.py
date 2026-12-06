@@ -1,15 +1,31 @@
-from .events import EventDispatcher
+from dataclasses import dataclass
+
+from .properties import EventDispatcher
 from .widget import Widget
 
+_TRANSITIONS = {
+    "linear": lambda t: t,
+    "in_quad": lambda t: t * t,
+    "out_quad": lambda t: 1 - (1 - t) ** 2,
+    "in_out_quad": lambda t: 2 * t * t if t < 0.5 else 1 - (-2 * t + 2) ** 2 / 2,
+}
 
+
+# Move numeric attributes of a widget to target values over frames. The
+# widget's tree advances it in update(). Starting another animation of the same
+# attribute replaces the earlier one for that attribute.
 class Animation(EventDispatcher):
-    """Interpolate numeric attributes in seconds on the target widget's clock."""
+    # Variables:
+    #   none
+    #
+    # Events:
+    #   complete (widget)
 
-    events = ("on_complete",)
+    events = ("complete",)
 
     def __init__(self, *, duration, transition="linear", **values):
         super().__init__()
-        if duration < 0 or transition not in ("linear", "out_quad"):
+        if duration < 0 or transition not in _TRANSITIONS:
             raise ValueError("Invalid animation duration or transition")
         if not values:
             raise ValueError("An animation needs at least one attribute")
@@ -18,89 +34,104 @@ class Animation(EventDispatcher):
         self.values = values
 
     def start(self, widget):
-        router = widget.router
+        starts = {}
         for name, end in self.values.items():
             start = getattr(widget, name)
             if not isinstance(start, (int, float)) or not isinstance(end, (int, float)):
-                raise TypeError(f"Animation attribute {name} must be numeric")
-        for name, end in self.values.items():
-            router.animations[widget, name] = (self, getattr(widget, name), end, 0)
+                raise TypeError(f"Animated attribute '{name}' must be numeric")
+            starts[name] = start
+
+        state = widget.root._state()
+        state.animations = [
+            run
+            for run in state.animations
+            if run.widget is not widget
+            or not set(run.animation.values) & set(self.values)
+        ]
+        state.animations.append(_Run(widget, self, starts))
         return self
 
-    def cancel(self, widget):
-        animations = widget.router.animations
-        for key, entry in tuple(animations.items()):
-            if key[0] is widget and entry[0] is self:
-                del animations[key]
-
-    @staticmethod
-    def advance(router, dt):
-        complete = set()
-        for key, entry in tuple(router.animations.items()):
-            if router.animations.get(key) is not entry:
-                continue
-            widget, name = key
-            if not all(w.visible for w in widget.ancestors()):
-                continue
-            animation, start, end, elapsed = entry
-            elapsed += dt
-            if elapsed >= animation.duration:
-                del router.animations[key]
-                setattr(widget, name, end)
-                if widget.root is router.root:
-                    complete.add((animation, widget))
-            else:
-                t = elapsed / animation.duration
-                if animation.transition == "out_quad":
-                    t = 1 - (1 - t) ** 2
-                router.animations[key] = (animation, start, end, elapsed)
-                setattr(widget, name, start + (end - start) * t)
-        for animation, widget in complete:
-            if widget.root is router.root and not any(
-                w is widget and e[0] is animation
-                for (w, _), e in router.animations.items()
-            ):
-                animation.dispatch("on_complete", widget)
+    def stop(self, widget):
+        state = widget.root._state()
+        state.animations = [
+            run
+            for run in state.animations
+            if run.widget is not widget or run.animation is not self
+        ]
 
 
+# Play equal-size cells of an image in turn, interval frames each.
 class Sprite(Widget):
-    """Draw equal-size sprite-sheet cells. Positions and delays are in pixels and seconds."""
+    # Variables:
+    #   none
+    #
+    # Events:
+    #   complete
 
-    events = ("on_complete",)
+    events = ("complete",)
 
-    def __init__(self, *args, image, frames, interval=0.12, loop=True, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.frames = tuple(frames)
-        if not self.frames or interval <= 0:
-            raise ValueError("Sprite needs frames and a positive interval")
-        self.image = image
-        self.interval = interval
-        self.loop = loop
-        self.playing = True
+    def __init__(self, image, frames, *, interval=4, loop=True, colkey=0, **kw):
+        frames = tuple(frames)
+        if not frames or interval <= 0:
+            raise ValueError("A sprite needs frames and a positive interval")
+        super().__init__(**kw)
+        self.image, self.frames = image, frames
+        self.interval, self.loop, self.colkey = interval, loop, colkey
         self.index = 0
         self.elapsed = 0
+        self.playing = True
 
     def restart(self):
         self.index = 0
         self.elapsed = 0
         self.playing = True
 
-    def on_update(self, dt):
+    def on_update(self):
         if not self.playing:
             return
-        self.elapsed += dt
-        steps = int(self.elapsed / self.interval)
-        if not steps:
+        self.elapsed += 1
+        if self.elapsed < self.interval:
             return
-        self.elapsed -= steps * self.interval
-        index = self.index + steps
+
+        self.elapsed = 0
+        index = self.index + 1
         if not self.loop and index >= len(self.frames):
             self.index = len(self.frames) - 1
             self.playing = False
-            self.dispatch("on_complete")
+            self.dispatch("complete")
         else:
             self.index = index % len(self.frames)
 
-    def on_draw(self, c):
+    def on_draw(self, g):
         u, v = self.frames[self.index]
-        c.blt(0, 0, self.image, u, v, self.width, self.height, 0)
+        g.blt(0, 0, self.image, u, v, self.width, self.height, self.colkey)
+
+
+@dataclass(eq=False)
+class _Run:
+    widget: object
+    animation: Animation
+    starts: dict
+    elapsed: int = 0
+
+
+def advance(state):
+    finished = []
+    for run in tuple(state.animations):
+        if not run.widget.shown:
+            continue
+        run.elapsed += 1
+        animation = run.animation
+        t = 1 if animation.duration == 0 else min(1, run.elapsed / animation.duration)
+        eased = _TRANSITIONS[animation.transition](t)
+        for name, end in animation.values.items():
+            start = run.starts[name]
+            value = start + (end - start) * eased
+            setattr(run.widget, name, end if t >= 1 else value)
+        if t >= 1:
+            finished.append(run)
+
+    for run in finished:
+        if run in state.animations:
+            state.animations.remove(run)
+            run.animation.dispatch("complete", run.widget)

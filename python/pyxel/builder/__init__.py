@@ -1,1 +1,0 @@
-"""Pyxel's resource builder."""

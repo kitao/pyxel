@@ -1,171 +1,172 @@
-from dataclasses import replace
-from time import monotonic
+from dataclasses import dataclass, replace
 
 import pyxel
 
-from .clicks import DRAG_DISTANCE, Clicks
-from .drag import DragDrop
-from .events import InputEvent
-from .widget import contains
+from .animation import advance
+from .drawing import Painter
+from .events import Event, Pointer
+from .icons import CURSORS
+from .input import HostInput
+from .widget import intersect
+
+_NAVIGATION_KEYS = (
+    pyxel.KEY_UP,
+    pyxel.KEY_DOWN,
+    pyxel.KEY_LEFT,
+    pyxel.KEY_RIGHT,
+    pyxel.KEY_TAB,
+)
 
 
-class Router:
-    """Input and time belong to one widget tree."""
+@dataclass
+class Layer:
+    popup: object
+    anchor: object
+    previous_focus: object
 
+
+@dataclass
+class Drag:
+    source: object
+    data: object
+    paint: object
+    active: bool = False
+    target: object = None
+
+
+@dataclass
+class Click:
+    widget: object
+    item: object
+    device: str
+    button: int
+    frame: int
+    x: int
+    y: int
+    count: int
+
+
+# Input, focus, popups, and time of one widget tree. Every pointer contact
+# belongs to the widget that accepted its press until the contact ends, even
+# outside that widget. Keys go to the focused widget after its ancestors
+# preview them, then bubble up. Keys reach only the top popup; pointers also
+# reach the transient popups right below it, so a menu and its submenus act as
+# one. Whenever a widget stops being shown or enabled, or is detached, whatever
+# it owns is cancelled.
+class RootState:
     def __init__(self, root):
         self.root = root
-        self._focus = None
-        self.keyboard = False
-        self.captures = {}
-        self.pointer_events = {}
-        self.drags = DragDrop(self)
-        self.clicks = Clicks()
-        self._elapsed = 0.0
-        self.streams = {}
+        self.layers = []
+        self.focus = None
+        self.keyboard = False  # Focus moved by keys, so the ring is shown
+
+        self.pointers = {}
+        self.ignored = set()  # Contacts whose events reach nobody
+        self.pans = {}
+        self.drags = {}
         self.keys = {}
-        self.overlays = []
-        self.animations = {}
-        self.touches = {}
-        self.hover = None
-        self.mouse_position = None
-        self._hover_path = ()
-        self._generation = 0
-        self._clock = monotonic()
-        self._host = None
-        self._unhandled = None
 
-    @property
-    def focus(self):
-        return self._focus
+        self.hover_path = ()
+        self.hover_point = None
+        self.mouse = None
+        self.last_click = None
 
-    @focus.setter
-    def focus(self, node):
-        old = self._focus
-        if old is node:
-            return
-        self._focus = node
-        if self.clicks.previous and self.clicks.previous.widget is not node:
-            self.clicks.previous = None
-        if old:
-            old._changed("focused", False)
-        if node and self.focus is node:
-            node._changed("focused", True)
+        self.frame = 0
+        self.animations = []
+        self.message_text = ""
+        self.message_until = 0
+        self.applied_cursor = None
+        self.host = None
 
+    # Scope and liveness
+
+    # Where keys and focus stay: the top popup, or the tree
     @property
     def scope(self):
-        return self.overlays[-1][0] if self.overlays else self.root
+        return self.layers[-1].popup if self.layers else self.root
 
-    def active(self, node):
-        if node is None:
+    # Where pointers act, top first: the top popup and the transient popups
+    # directly below a transient one, or the tree
+    @property
+    def pointer_scopes(self):
+        if not self.layers:
+            return [self.root]
+        scopes = []
+        for layer in reversed(self.layers):
+            if scopes and not (scopes[-1].transient and layer.popup.transient):
+                break
+            scopes.append(layer.popup)
+        return scopes
+
+    def layer_of(self, widget):
+        popups = [layer.popup for layer in self.layers]
+        for node in widget.ancestors():
+            if node in popups:
+                return node
+        return self.root
+
+    def attached(self, widget):
+        return widget is not None and widget.root is self.root
+
+    def alive(self, widget):
+        if widget is None or widget.root is not self.root or not widget.active:
             return False
-        for ancestor in node.ancestors():
-            if not ancestor.visible or not ancestor.enabled:
-                return False
-            if ancestor is self.scope:
-                return True
-        return False
+        return self.layer_of(widget) in self.pointer_scopes
 
-    def set_focus(self, node):
-        if node is self.focus:
+    def hit(self, x, y):
+        root = self.root
+        full = (root.x, root.y, root.width, root.height)
+        if not self.layers:
+            return root._hit(x, y, root.x, root.y, full)
+        for popup in self.pointer_scopes:
+            target = popup._hit(x, y, root.x + popup.x, root.y + popup.y, full)
+            if target is not None:
+                return target
+        return None
+
+    def arrange(self):
+        self.root.arrange()
+        for layer in self.layers:
+            layer.popup.arrange()
+
+    # Calls
+
+    def call(self, widget, method, event):
+        return bool(getattr(widget, method)(event.at(widget)))
+
+    # Offer the event from widget up to its layer; return the taker
+    def bubble(self, widget, method, event):
+        scope = self.layer_of(widget)
+        for node in tuple(widget.ancestors()):
+            if not self.alive(node):
+                return None
+            if self.call(node, method, event):
+                return node
+            if node is scope:
+                break
+        return None
+
+    # Focus
+
+    def set_focus(self, widget):
+        if widget is self.focus:
             return True
-        if node and (not node.focusable or not self.active(node)):
+        if widget is not None and (not widget.focusable or not self.alive(widget)):
             return False
         old = self.focus
-        if old and hasattr(old, "finish_edit") and not old.finish_edit():
+        if old is not None and self.attached(old) and not old.commit_edit():
             return False
-        if node and not self.active(node):
-            return False
-        self.focus = node
+        self._move_focus(widget)
         return True
 
-    def grab(self, pointer, widget, button):
-        if self.active(widget):
-            self.captures[pointer] = (widget, button)
-
-    def invalidate(self, branch):
-        def within(node):
-            return hasattr(node, "ancestors") and branch in node.ancestors()
-
-        self.drags.invalidate(branch)
-        self.clicks.invalidate(branch)
-        if within(self.focus):
-            old, self.focus = self.focus, None
-            if hasattr(old, "cancel_edit"):
-                old.cancel_edit()
-        for pointer, (node, button) in tuple(self.captures.items()):
-            if within(node):
-                self.cancel_pointer(pointer)
-        for key, node in tuple(self.keys.items()):
-            if within(node):
-                self.keys[key] = None
-                self.call(node, InputEvent("key_cancel", key=key))
-        for pair in tuple(self.animations):
-            if within(pair[0]) and branch.root is not self.root:
-                del self.animations[pair]
-        for overlay, anchor, _ in tuple(reversed(self.overlays)):
-            if within(anchor) and overlay in self.root.children:
-                self.close(overlay)
-
-    def cancel_pointer(self, pointer):
-        pair = self.captures.pop(pointer, None)
-        self.touches.pop(pointer, None)
-        self.clicks.presses.pop(pointer, None)
-        dragging = self.drags.cancel(pointer)
-        last = self.pointer_events.pop(pointer, None)
-        if last:
-            event = replace(last, kind="pointer_cancel", clicks=0)
-            if pair and not dragging:
-                node, button = pair
-                self.call(node, replace(event, button=button))
-            elif self.streams.get(pointer) == "game" and self._unhandled:
-                self._unhandled(event)
-        self.streams[pointer] = "cancelled"
-
-    def cancel_all(self):
-        self.clicks.reset()
-        for pointer in tuple(self.streams):
-            self.cancel_pointer(pointer)
-        for key, node in tuple(self.keys.items()):
-            if node == "game":
-                if self._unhandled:
-                    self._unhandled(InputEvent("key_cancel", key=key))
-            elif node is not None:
-                self.call(node, InputEvent("key_cancel", key=key))
-            self.keys[key] = None
-
-    def open(self, overlay, anchor=None, *, validate=True):
-        if (
-            validate
-            and self.focus
-            and hasattr(self.focus, "finish_edit")
-            and not self.focus.finish_edit()
-        ):
-            return False
-        self.cancel_all()
-        previous = self.focus
-        self.root.add_widget(overlay)
-        self.overlays.append((overlay, anchor, previous))
-        self._generation += 1
-        self.focus = next(iter(self.focus_order()), None)
-        return True
-
-    def close(self, overlay=None):
-        if not self.overlays:
-            return
-        if overlay and all(item[0] is not overlay for item in self.overlays):
-            return
-        while self.overlays:
-            top, _, previous = self.overlays.pop()
-            self.cancel_all()
-            self.root.remove_widget(top)
-            self._generation += 1
-            self.focus = (
-                previous
-                if self.active(previous)
-                else next(iter(self.focus_order()), None)
-            )
-            if overlay is None or top is overlay:
-                break
+    def _move_focus(self, widget):
+        old, self.focus = self.focus, widget
+        if old is not None:
+            old.on_blur()
+        if widget is not None:
+            if self.keyboard:
+                widget.scroll_into_view()
+            widget.on_focus()
 
     def focus_order(self):
         def visit(node):
@@ -175,310 +176,599 @@ class Router:
                 for child in node.children:
                     yield from visit(child)
 
-        return visit(self.scope)
+        return list(visit(self.scope))
 
-    def call(self, node, event, method=None):
-        if (
-            event.kind == "pointer_down"
-            and event.device == "mouse"
-            and event.button not in node.mouse_buttons
-        ):
+    # Confirm the focused entry before input reaches another widget
+    def commit_focus(self, target=None):
+        focus = self.focus
+        if focus is None or target is focus:
+            return True
+        if target is not None and focus in target.ancestors():
+            return True
+        return focus.commit_edit()
+
+    # Popups
+
+    def open(self, popup, anchor=None):
+        if not self.commit_focus():
             return False
-        callback = getattr(node, method or "on_" + event.kind, None)
-        return callback(event.local(node, self)) if callback else False
+        if popup.parent is not None:
+            raise ValueError("Popup is already open or attached")
 
-    def route(self, node, event, preview=False):
-        if node is None:
-            return None
-        path = []
-        for ancestor in node.ancestors():
-            path.append(ancestor)
-            if ancestor is self.scope:
-                break
-        epoch = self._generation
-        hooks = [(p, "on_key_preview") for p in reversed(path[1:])] if preview else []
-        for part, method in hooks + [(p, None) for p in path]:
-            if (
-                not self.active(node)
-                or epoch != self._generation
-                or part not in node.ancestors()
-            ):
-                return self.scope
-            if event.kind == "key_down" and not event.repeat:
-                self.keys[event.key] = part
-            handled = self.call(part, event, method)
-            if handled or epoch != self._generation or not self.active(node):
-                return part
-        return None
+        self.cancel_all()
+        popup.parent = self.root  # Attached above the tree, not a child
+        self.layers.append(Layer(popup, anchor, self.focus))
+        self._move_focus(None)
 
-    def pointer(self, e):
-        pid = e.pointer
-        capture = self.captures.get(pid)
-        if (
-            capture
-            and e.kind in ("pointer_down", "pointer_up")
-            and e.button != capture[1]
-        ):
-            self.clicks.interrupt(pid)
-            return True
-        if e.kind == "pointer_down" or pid in self.pointer_events:
-            self.pointer_events[pid] = e
-        try:
-            return self.route_pointer(e)
-        finally:
-            if e.kind in ("pointer_up", "pointer_cancel"):
-                self.pointer_events.pop(pid, None)
-
-    def commit_focus(self, target):
-        return (
-            target is None
-            or target is self.focus
-            or getattr(target, "cancel_action", False)
-            or not hasattr(self.focus, "finish_edit")
-            or self.focus.finish_edit()
-        )
-
-    def route_pointer(self, e):
-        pid = e.pointer
-        when = self._elapsed if e.time is None else e.time
-        target = self.scope.hit(e.x, e.y)
-        if e.device == "mouse":
-            self.mouse_position = (e.x, e.y)
-            self.update_hover(target)
-        if e.kind == "pointer_down":
-            if pid in self.captures:
-                self.clicks.interrupt(pid)
-                return True
-            self.keyboard = False
-            if self.overlays and not contains(self.scope.bounds, e.x, e.y):
-                if getattr(self.scope, "dismiss_outside", False):
-                    self.close()
-                self.clicks.previous = None
-                self.streams[pid] = "cancelled"
-                return True
-            if target and not self.active(target):
-                self.clicks.previous = None
-                self.streams[pid] = "ui"
-                return True
-            if (
-                e.device != "touch" or not getattr(target, "allow_scroll", True)
-            ) and not self.commit_focus(target):
-                self.clicks.previous = None
-                self.streams[pid] = "cancelled"
-                return True
-            e = self.clicks.down(e, target, when)
-            self.streams[pid] = "ui"
-            if e.device == "touch" and target and getattr(target, "allow_scroll", True):
-                views = tuple(
-                    w
-                    for w in target.ancestors()
-                    if hasattr(w, "pan_by") and self.active(w)
-                )
-                if views:
-                    self.touches[pid] = (views, e.x, e.y)
-            owner = self.route(target, e)
-            if owner or self.overlays:
-                return True
-            self.streams[pid] = "game"
-            return False
-        e = self.clicks.track(e, target, when)
-        side = self.streams.get(pid)
-        if side in ("game", "cancelled"):
-            if e.kind in ("pointer_up", "pointer_cancel"):
-                self.streams.pop(pid, None)
-            return side == "cancelled"
-        capture = self.captures.get(pid)
-        if e.kind in ("pointer_move", "pointer_up") and self.begin_pan(e):
-            return True
-        if (
-            e.kind == "pointer_up"
-            and capture
-            and target is capture[0]
-            and not self.commit_focus(target)
-        ):
-            self.cancel_pointer(pid)
-            self.streams.pop(pid, None)
-            return True
-        if e.kind == "pointer_move" and self.drags.move(e, target):
-            return True
-        if e.kind == "pointer_cancel" and pid in self.drags.pending:
-            self.cancel_pointer(pid)
-            self.streams.pop(pid, None)
-            return True
-        if (
-            capture
-            and e.kind == "pointer_up"
-            and e.button == capture[1]
-            and self.drags.finish(e, target)
-        ):
-            self.captures.pop(pid, None)
-            self.streams.pop(pid, None)
-            return True
-        if capture:
-            node, button = capture
-            if e.kind == "pointer_up" and e.button != button:
-                return True
-            if e.kind in ("pointer_up", "pointer_cancel"):
-                self.captures.pop(pid, None)
-                self.streams.pop(pid, None)
-                self.touches.pop(pid, None)
-            self.call(node, e)
-            return True
-        if e.kind in ("pointer_up", "pointer_cancel"):
-            self.streams.pop(pid, None)
-            self.touches.pop(pid, None)
-        return bool(self.route(target, e)) or side == "ui" or bool(self.overlays)
-
-    def begin_pan(self, event):
-        pid = event.pointer
-        if pid not in self.touches:
-            return False
-        views, x, y = self.touches[pid]
-        dx, dy = x - event.x, y - event.y
-        if max(abs(dx), abs(dy)) < DRAG_DISTANCE:
-            return False
-        scroll = next((w for w in views if self.active(w) and w.can_pan(dx, dy)), None)
-        if scroll is None:
-            return False
-        self.cancel_pointer(pid)
-        scroll.pan_by(dx, dy)
-        if event.kind == "pointer_move":
-            self.pointer_events[pid] = event
-            self.streams[pid] = "ui"
-            self.grab(pid, scroll, event.button)
-            scroll.start_pan(event.local(scroll, self))
-        else:
-            self.streams.pop(pid, None)
+        self.arrange()
+        order = self.focus_order()
+        if order:
+            self._move_focus(popup.initial_focus() or order[0])
         return True
 
-    def update_hover(self, target):
-        path = tuple(w for w in target.ancestors() if self.active(w)) if target else ()
-        previous = self._hover_path
-        if previous == path:
+    def close(self, popup):
+        if all(layer.popup is not popup for layer in self.layers):
             return
-        self._hover_path = path
-        self.hover = path[0] if path else None
-        x, y = self.mouse_position
-        for node in previous:
-            if node not in path:
-                self.call(node, InputEvent("pointer_leave", x=x, y=y))
-        for node in reversed(path):
-            if node not in previous and self.active(node):
-                self.call(node, InputEvent("pointer_enter", x=x, y=y))
+        while self.layers:
+            layer = self.layers.pop()
+            self.cancel_all()
+            if self.focus is not None:
+                self.focus.cancel_edit()
+            self._move_focus(None)
+            layer.popup.parent = None
 
-    def settle(self):
-        self.root.arrange()
-        for overlay, anchor, _ in tuple(reversed(self.overlays)):
-            if anchor is not None and getattr(overlay, "dismiss_outside", False):
-                _, _, w, h = anchor.visible_bounds
-                if not w or not h or anchor.root is not self.root:
-                    self.close(overlay)
+            previous = layer.previous_focus
+            if previous is not None and self.alive(previous):
+                self._move_focus(previous)
+            layer.popup.on_close()
+            if layer.popup is popup:
+                break
 
-    def finish_edits(self):
-        def walk(node):
-            if node.visible and node.enabled:
-                if hasattr(node, "finish_edit"):
-                    yield node
-                for child in node.children:
-                    yield from walk(child)
+    # Cancellation
 
-        editing = list(walk(self.scope))
-        for node in editing:
-            if hasattr(node, "validate_edit") and not node.validate_edit():
-                node.request_focus()
-                return False
-        return all(node.finish_edit() for node in editing)
+    def cancel_pointer(self, pid):
+        pointer = self.pointers.pop(pid, None)
+        self.pans.pop(pid, None)
+        drag = self.drags.pop(pid, None)
+        if drag and drag.target is not None:
+            self._drag_event(drag, drag.target, "on_drag_leave", pointer)
+        if pointer is None:
+            return
+
+        pointer.cancelled = True
+        self._cancel_owner(pointer)
+        self.ignored.add(pid)
+
+    def cancel_keys(self):
+        for key, owner in tuple(self.keys.items()):
+            del self.keys[key]
+            if owner is not None and self.attached(owner):
+                self.call(owner, "on_key_cancel", Event("key_cancel", key=key))
+
+    def cancel_all(self):
+        self.last_click = None
+        for pid in tuple(self.pointers):
+            self.cancel_pointer(pid)
+        self.cancel_keys()
+
+    def validate(self):
+        for pid, pointer in tuple(self.pointers.items()):
+            if pointer.owner is not None and not self.alive(pointer.owner):
+                self.cancel_pointer(pid)
+
+        for pid, drag in tuple(self.drags.items()):
+            if drag.target is not None and not self.alive(drag.target):
+                old, drag.target = drag.target, None
+                self._drag_event(drag, old, "on_drag_leave", self.pointers.get(pid))
+
+        for key, owner in tuple(self.keys.items()):
+            if owner is not None and not self.alive(owner):
+                del self.keys[key]
+                if self.attached(owner):
+                    self.call(owner, "on_key_cancel", Event("key_cancel", key=key))
+
+        if self.focus is not None and not self.alive(self.focus):
+            focus = self.focus
+            self._move_focus(None)
+            if self.attached(focus):
+                focus.cancel_edit()
+
+        for layer in tuple(reversed(self.layers)):
+            anchor = layer.anchor
+            if anchor is not None and (not self.attached(anchor) or not anchor.shown):
+                self.close(layer.popup)
+
+    def _cancel_owner(self, pointer):
+        owner = pointer.owner
+        if owner is not None and self.attached(owner):
+            event = Event(
+                "pointer_cancel",
+                screen_x=pointer.x,
+                screen_y=pointer.y,
+                pointer=pointer,
+                device=pointer.device,
+                button=pointer.button,
+            )
+            self.call(owner, "on_pointer_cancel", event)
+
+    # Dispatch
 
     def dispatch(self, e):
-        if e.kind in ("close_request", "restart_request"):
-            return bool(self.call(self.root, e))
-        if e.kind in ("key_down", "wheel", "mouse_leave"):
-            self.clicks.previous = None
-        if e.kind == "key_down" and e.key == pyxel.KEY_ESCAPE and self.drags.pending:
-            for pointer in tuple(self.drags.pending):
-                self.cancel_pointer(pointer)
-            self.keys[e.key] = None
-            return True
-        if e.kind in ("cancel", "mouse_leave"):
-            self.update_hover(None)
-            self.mouse_position = None
-            if e.kind == "cancel":
-                self.cancel_all()
-            return True
-        if e.kind.startswith("pointer_"):
-            return self.pointer(e)
-        if e.kind == "wheel":
-            target = self.scope.hit(e.x, e.y)
-            return bool(self.route(target, e)) or bool(self.overlays)
-        if e.kind == "key_up" and e.key not in self.keys:
-            return bool(self.overlays)
-        if e.kind == "key_up" or (
-            e.kind == "key_down" and e.repeat and e.key in self.keys
-        ):
-            owner = self.keys.get(e.key)
-            if e.kind == "key_up":
-                self.keys.pop(e.key, None)
-            if owner == "game":
-                return False
-            if owner and self.active(owner):
-                self.call(owner, e)
-            return True
-        if e.kind == "key_down":
-            self.keyboard = True
-            owner = self.route(self.focus or self.scope, e, True)
-            if not owner and e.key == pyxel.KEY_TAB:
-                order = list(self.focus_order())
-                if order:
-                    step = -1 if e.shift else 1
-                    i = (
-                        order.index(self.focus)
-                        if self.focus in order
-                        else (0 if e.shift else -1)
-                    )
-                    self.set_focus(order[(i + step) % len(order)])
-                    owner = self.scope
-            if not owner and self.overlays and e.key == pyxel.KEY_ESCAPE:
-                owner = self.scope
-                self.close()
-            self.keys[e.key] = (
-                (owner if owner and self.active(owner) else None)
-                if owner or self.overlays
-                else "game"
-            )
-            return self.keys[e.key] != "game"
-        return bool(self.route(self.focus or self.scope, e)) or bool(self.overlays)
-
-    def connect_input(self):
-        if self._host is None:
-            from .input import HostInput
-
-            self._host = HostInput(self)
-
-    def disconnect_input(self):
-        if self._host:
+        kind = e.kind
+        if kind in ("pointer_down", "pointer_move", "pointer_up", "pointer_cancel"):
+            self.arrange()
+            getattr(self, kind)(e)
+        elif kind == "wheel":
+            self.arrange()
+            self.wheel(e)
+        elif kind == "key_down":
+            self.key_down(e)
+        elif kind == "key_up":
+            self.key_up(e)
+        elif kind in ("text", "composition"):
+            if self.focus is not None and self.alive(self.focus):
+                self.call(self.focus, "on_" + kind, e)
+        elif kind == "file_drop":
+            self.arrange()
+            self.file_drop(e)
+        elif kind == "cancel":
             self.cancel_all()
-            self._host.close()
-            self._host = None
+            self.update_hover(None)
+        elif kind == "mouse_leave":
+            self.mouse = None
+            self.update_hover(None)
+        elif kind in ("close_request", "restart_request"):
+            handled = self.call(self.root, "on_" + kind, e)
+            if kind == "close_request" and not handled:
+                pyxel.quit()
 
-    def update(self, events, dt, on_unhandled):
-        self._unhandled = on_unhandled
+    def pointer_down(self, e):
+        pid = e.pointer_id
+        if pid in self.pointers:
+            return  # Another mouse button during a press belongs to nobody
+        self.ignored.discard(pid)
+        self.keyboard = False
+        if e.device == "mouse":
+            self.mouse = (e.x, e.y)
+
+        target = self.hit(e.x, e.y)
+        pointer = Pointer(pid, e.device, e.button, e.x, e.y, e.x, e.y)
+        if self.layers and target is None:
+            scopes = self.pointer_scopes
+            if scopes[-1].transient:
+                self.close(scopes[-1])
+            self.last_click = None
+            self.ignored.add(pid)
+            return
+
+        if self.layers and target is not None:
+            layer = self.layer_of(target)
+            popups = [entry.popup for entry in self.layers]
+            if layer is not popups[-1]:
+                self.close(popups[popups.index(layer) + 1])  # Back to that menu
+        if not self.commit_focus(target):
+            self.ignored.add(pid)
+            return
+
+        pointer.clicks = self._count_clicks(target, e)
+        self.pointers[pid] = pointer
+        e = replace(e, pointer=pointer)
+        owner = None
+        if target is not None and self.alive(target):
+            scope = self.layer_of(target)
+            for node in tuple(target.ancestors()):
+                accepts = e.device != "mouse" or e.button in node.mouse_buttons
+                if accepts and self.call(node, "on_pointer_down", e):
+                    owner = node
+                    break
+                if node is scope or not self.alive(target):
+                    break
+
+        if self.pointers.get(pid) is not pointer:
+            return  # The handler opened a popup or otherwise cancelled the press
+        pointer.owner = owner
+        drag = self.drags.get(pid)
+        if drag is not None and drag.source is not owner:
+            del self.drags[pid]
+
+        if e.device == "touch" and (owner is None or owner.yields_to_pan):
+            views = [
+                node
+                for node in (target.ancestors() if target else ())
+                if node is not owner and self.alive(node) and node.pannable
+            ]
+            if views:
+                self.pans[pid] = views
+
+    def pointer_move(self, e):
+        pid = e.pointer_id
+        if e.device == "mouse":
+            self.mouse = (e.x, e.y)
+        pointer = self.pointers.get(pid)
+        if pointer is None:
+            return
+
+        pointer.x, pointer.y = e.x, e.y
+        e = replace(e, pointer=pointer)
+        if self._take_for_pan(pointer):
+            return
+        drag = self.drags.get(pid)
+        if drag is not None and self._move_drag(drag, pointer, e):
+            return
+        if pointer.owner is not None:
+            self.call(pointer.owner, "on_pointer_move", e)
+
+    def pointer_up(self, e):
+        pid = e.pointer_id
+        if e.device == "mouse":
+            self.mouse = (e.x, e.y)
+        pointer = self.pointers.get(pid)
+        if pointer is None or (e.device == "mouse" and e.button != pointer.button):
+            if pid in self.ignored and pointer is None:
+                self.ignored.discard(pid)
+            return
+
+        pointer.x, pointer.y = e.x, e.y
+        e = replace(e, pointer=pointer)
+        self._take_for_pan(pointer)
+        del self.pointers[pid]
+        self.pans.pop(pid, None)
+
+        drag = self.drags.pop(pid, None)
+        if drag is not None and drag.active:
+            self._finish_drag(drag, pointer, e)
+            return
+
+        self._remember_click(pointer, e)
+        if pointer.owner is not None and self.attached(pointer.owner):
+            self.call(pointer.owner, "on_pointer_up", e)
+
+    def pointer_cancel(self, e):
+        self.cancel_pointer(e.pointer_id)
+        self.ignored.discard(e.pointer_id)
+
+    def wheel(self, e):
+        target = self.hit(e.x, e.y)
+        if target is None or not self.commit_focus(target):
+            return
+        self.bubble(target, "on_wheel", e)
+
+    def key_down(self, e):
+        if e.repeat and e.key in self.keys:
+            owner = self.keys[e.key]
+            if owner is not None and self.alive(owner):
+                self.call(owner, "on_key_down", e)
+            return
+
+        if e.key == pyxel.KEY_ESCAPE and self.drags:
+            for pid, drag in tuple(self.drags.items()):
+                if drag.active:
+                    self.cancel_pointer(pid)
+            self.keys[e.key] = None
+            return
+
+        owner = self._route_key(e)
+        if owner is None and e.key == pyxel.KEY_TAB and not e.control:
+            self._tab(-1 if e.shift else 1)
+            owner = self.scope
+        if owner is None and e.key == pyxel.KEY_ESCAPE and self.layers:
+            self.layers[-1].popup.dismiss()
+            owner = self.root
+        self.keys[e.key] = owner if owner is not None and self.alive(owner) else None
+
+    def _route_key(self, e):
+        scope = self.scope
+        target = self.focus if self.alive(self.focus) else scope
+        path = []
+        for node in target.ancestors():
+            path.append(node)
+            if node is scope:
+                break
+
+        for node in reversed(path[1:]):
+            if not self.alive(target):
+                return None
+            if self.call(node, "on_key_preview", e):
+                return node
+
+        for node in path:
+            if not self.alive(node):
+                return None
+            if node is not self.focus and e.control and not self.commit_focus():
+                return node  # An invalid entry keeps shortcuts from acting elsewhere
+            if self.call(node, "on_key_down", e):
+                if node is self.focus and e.key in _NAVIGATION_KEYS:
+                    self.keyboard = True
+                return node
+        return None
+
+    def key_up(self, e):
+        if e.key not in self.keys:
+            return
+        owner = self.keys.pop(e.key)
+        if owner is not None and self.alive(owner):
+            self.call(owner, "on_key_up", e)
+
+    def _tab(self, step):
+        order = self.focus_order()
+        if not order:
+            return
+        if self.focus in order:
+            index = (order.index(self.focus) + step) % len(order)
+        else:
+            index = 0 if step > 0 else -1
+        self.keyboard = True
+        self.set_focus(order[index])
+
+    def file_drop(self, e):
+        x, y = self.mouse or (0, 0)
+        target = self.hit(x, y) or self.scope
+        e = replace(e, screen_x=x, screen_y=y)
+        self.bubble(target, "on_file_drop", e)
+
+    # Clicks
+
+    def _count_clicks(self, target, e):
+        last, self.last_click = self.last_click, None
+        if self.pointers or target is None:
+            return 1  # Overlapping contacts form a chord, not a double tap
+
+        ox, oy = target.screen_origin
+        item = target.item_at(e.x - ox, e.y - oy)
+        theme = self.root.theme
+        if (
+            last is not None
+            and last.widget is target
+            and last.item == item
+            and last.device == e.device
+            and last.button == e.button
+            and self.frame - last.frame <= theme.double_click_frames
+            and max(abs(last.x - e.x), abs(last.y - e.y)) < theme.drag_distance
+        ):
+            return last.count + 1
+        return 1
+
+    def _remember_click(self, pointer, e):
+        dx, dy = pointer.moved
+        if pointer.cancelled or max(abs(dx), abs(dy)) >= self.root.theme.drag_distance:
+            self.last_click = None
+            return
+        target = self.hit(e.x, e.y)
+        if target is None:
+            return
+
+        ox, oy = target.screen_origin
+        self.last_click = Click(
+            widget=target,
+            item=target.item_at(e.x - ox, e.y - oy),
+            device=pointer.device,
+            button=pointer.button,
+            frame=self.frame,
+            x=pointer.start_x,
+            y=pointer.start_y,
+            count=pointer.clicks,
+        )
+
+    # Touch panning
+
+    def _take_for_pan(self, pointer):
+        views = self.pans.get(pointer.id)
+        if not views:
+            return False
+        dx, dy = pointer.moved
+        if max(abs(dx), abs(dy)) < self.root.theme.drag_distance:
+            return False
+        del self.pans[pointer.id]
+        view = next((v for v in views if self.alive(v) and v.can_pan(-dx, -dy)), None)
+        if view is None:
+            return False
+
+        self._cancel_owner(pointer)
+        self.drags.pop(pointer.id, None)
+        pointer.owner = view
+        view.begin_pan(pointer)
+        return True
+
+    # Drag and drop
+
+    def offer_drag(self, pointer, source, data, paint=None):
+        # During the press the owner is not settled yet; pointer_down checks it
+        if self.pointers.get(pointer.id) is pointer and pointer.owner in (None, source):
+            self.drags[pointer.id] = Drag(source, data, paint)
+
+    def _drag_event(self, drag, widget, method, pointer):
+        x, y = (pointer.x, pointer.y) if pointer else (0, 0)
+        event = Event(
+            method[3:],
+            screen_x=x,
+            screen_y=y,
+            pointer=pointer,
+            data=drag.data,
+            source=drag.source,
+        )
+        return self.call(widget, method, event)
+
+    def _move_drag(self, drag, pointer, e):
+        if not drag.active:
+            ox, oy = drag.source.screen_origin
+            dx, dy = pointer.moved
+            if max(abs(dx), abs(dy)) < self.root.theme.drag_distance or (
+                drag.source.contains(e.x - ox, e.y - oy)
+            ):
+                return False
+            drag.active = True
+            self.pans.pop(pointer.id, None)
+            self._cancel_owner(pointer)
+            pointer.owner = None
+
+        target = None
+        hit = self.hit(e.x, e.y)
+        for node in hit.ancestors() if hit else ():
+            if not self.alive(node):
+                break
+            if self._drag_event(drag, node, "on_drag_over", pointer):
+                target = node
+                break
+            if node is self.layer_of(hit):
+                break
+
+        if drag.target is not target:
+            if drag.target is not None:
+                self._drag_event(drag, drag.target, "on_drag_leave", pointer)
+            drag.target = target
+        return True
+
+    def _finish_drag(self, drag, pointer, e):
+        self._move_drag(drag, pointer, e)
+        target = drag.target
+        if target is not None:
+            try:
+                if self.alive(target):
+                    self._drag_event(drag, target, "on_drop", pointer)
+            finally:
+                self._drag_event(drag, target, "on_drag_leave", pointer)
+
+    # Hover, status text, and the pointer shape
+
+    # Tell the widgets under the mouse that it entered, moved over, or left them
+    def update_hover(self, target):
+        path = tuple(n for n in target.ancestors() if self.alive(n)) if target else ()
+        old = self.hover_path
+        if old == path and self.mouse == self.hover_point:
+            return
+        self.hover_path, self.hover_point = path, self.mouse
+        x, y = self.mouse or (0, 0)
+
+        for node in old:
+            if node not in path and self.attached(node):
+                self.call(
+                    node,
+                    "on_pointer_leave",
+                    Event("pointer_leave", screen_x=x, screen_y=y),
+                )
+        for node in reversed(path):
+            if node not in old:
+                self.call(
+                    node,
+                    "on_pointer_enter",
+                    Event("pointer_enter", screen_x=x, screen_y=y),
+                )
+        for node in path:
+            if self.attached(node):
+                self.call(
+                    node,
+                    "on_pointer_hover",
+                    Event("pointer_hover", screen_x=x, screen_y=y),
+                )
+
+    @property
+    def hover(self):
+        return self.hover_path[0] if self.hover_path else None
+
+    def status_text(self):
+        focus = self.focus
+        if focus is not None and self.alive(focus):
+            alert = focus.alert()
+            if alert:
+                return alert
+        if self.message_text and self.frame < self.message_until:
+            return self.message_text
+        if self.mouse is None:
+            return ""
+
+        x, y = self.mouse
+        for node in self.hover_path:
+            ox, oy = node.screen_origin
+            text = node.hint_at(x - ox, y - oy)
+            if text:
+                return text
+        return ""
+
+    def message(self, text, frames=None):
+        self.message_text = text
+        self.message_until = self.frame + (
+            self.root.theme.message_frames if frames is None else frames
+        )
+
+    def pointer_shape(self):
+        for pointer in self.pointers.values():
+            if pointer.device == "mouse" and pointer.owner is not None:
+                ox, oy = pointer.owner.screen_origin
+                return pointer.owner.cursor_at(pointer.x - ox, pointer.y - oy)
+        if self.mouse is None:
+            return None
+
+        x, y = self.mouse
+        for node in self.hover_path:
+            ox, oy = node.screen_origin
+            shape = node.cursor_at(x - ox, y - oy)
+            if shape:
+                return shape
+        return None
+
+    # Frame
+
+    def update(self, events):
         if events is None:
-            self.connect_input()
-            events = self._host.read()
-        now = monotonic()
-        if dt is None:
-            dt = max(0, now - self._clock)
-        self._clock = now
-        self.dt = dt
-        self._elapsed += dt
-        for e in events:
-            self.settle()
-            if not self.dispatch(e) and on_unhandled:
-                on_unhandled(e)
-        self.root.advance(dt)
-        from .animation import Animation
+            if self.host is None:
+                self.host = HostInput()
+            events = self.host.read()
 
-        Animation.advance(self, dt)
-        self.settle()
-        if self.mouse_position is not None:
-            self.update_hover(self.scope.hit(*self.mouse_position))
+        self.frame += 1
+        for e in events:
+            self.validate()
+            self.dispatch(e)
+
+        self.root._advance()
+        for layer in tuple(self.layers):
+            layer.popup._advance()
+        advance(self)
+
+        self.arrange()
+        self.validate()
+        self.update_hover(self.hit(*self.mouse) if self.mouse else None)
+
+    def draw(self, target):
+        self.arrange()
+        root = self.root
+        theme = root.theme
+        g = Painter(target, theme)
+        full = (0, 0, target.width, target.height)
+        target.camera()
+
+        root._paint(g, root.x, root.y, full, 1.0, theme)
+        for layer in self.layers:
+            popup = layer.popup
+            popup._paint(g, root.x + popup.x, root.y + popup.y, full, 1.0, theme)
+
+        focus = self.focus
+        if self.keyboard and focus is not None and self.alive(focus):
+            self._draw_focus_ring(g, focus)
+
+        for pid, drag in self.drags.items():
+            pointer = self.pointers.get(pid)
+            if drag.active and drag.paint and pointer:
+                g.begin(0, 0, full, 1.0, theme)
+                drag.paint(g, pointer.x, pointer.y)
+                g.end()
+
+        target.clip()
+        self._apply_cursor()
+
+    def _draw_focus_ring(self, g, focus):
+        clip = (0, 0, g.target.width, g.target.height)
+        for node in reversed(tuple(focus.ancestors())):
+            if node.clips_children and node is not focus:
+                clip = intersect(clip, node.screen_rect)
+        fx, fy, fw, fh = focus.focus_rect()
+        ox, oy = focus.screen_origin
+        theme = focus.theme
+        g.begin(ox, oy, clip, 1.0, theme)
+        g.frame(fx - 1, fy - 1, fw + 2, fh + 2, theme.accent, None, 2)
+        g.end()
+
+    def _apply_cursor(self):
+        shape = self.pointer_shape() or "arrow"
+        if shape != self.applied_cursor and shape in CURSORS:
+            pyxel.cursor.set(0, 0, CURSORS[shape])
+            self.applied_cursor = shape
