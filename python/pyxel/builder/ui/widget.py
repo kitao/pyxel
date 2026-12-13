@@ -32,6 +32,7 @@ class Widget(EventDispatcher):
     clips_children = False
     outset = (0, 0, 0, 0)  # Pixels drawn left, above, right, and below the box
     cursor = None
+    cancels_edit = False  # This control dismisses an entry even if it is invalid
     mouse_buttons = (pyxel.MOUSE_BUTTON_LEFT,)
     pannable = False  # Scrolls its contents when a touch drags over them
     yields_to_pan = True  # A touch that starts here may turn into a pan
@@ -86,7 +87,7 @@ class Widget(EventDispatcher):
             return None
         if child.parent is not None:
             raise ValueError("Widget already has a parent")
-        if self in child.ancestors():
+        if child in self.ancestors():
             raise ValueError("Widget cannot be its own descendant")
         child.parent = self
         if index is None:
@@ -98,6 +99,9 @@ class Widget(EventDispatcher):
     def remove_child(self, child):
         if child.parent is not self:
             raise ValueError("Widget is not a child")
+        state = self.root._root_state
+        if state is not None:
+            state.detach(child)
         self._children.remove(child)
         child.parent = None
 
@@ -320,6 +324,11 @@ class Widget(EventDispatcher):
 
     def cursor_at(self, x, y):
         return self.cursor
+
+    # End a drag in progress as a release where the pointer is would, so that
+    # a command acts on its result. Return whether there was one.
+    def finish_drag(self):
+        return False
 
     # Update and draw
 

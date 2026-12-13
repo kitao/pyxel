@@ -1,3 +1,4 @@
+import pytest
 import pyxel
 from pyxel.builder.ui import (
     Animation,
@@ -171,6 +172,23 @@ def test_hiding_the_owner_cancels_its_press():
     assert probe.kinds() == ["pointer_down", "pointer_cancel"]
 
 
+def test_removing_a_pressed_subtree_releases_it_before_reuse():
+    button = Button("OK")
+    group = Column(button)
+    root = tree(group)
+    root.update([mouse("down", 3, 3)])
+    assert button.pressed
+    root.remove_child(group)
+    assert not button.pressed
+    clicked = []
+    button.bind(click=clicked.append)
+    root.add_child(group)
+    root.update([mouse("up", 3, 3), *click(3, 3)])
+    assert clicked == [button]
+    with pytest.raises(ValueError):
+        button.add_child(root)
+
+
 def test_events_reach_each_widget_in_its_own_pixels():
     probe = Probe(width=20, height=20)
     probe.x, probe.y = 30, 40
@@ -206,9 +224,9 @@ def test_touch_drag_turns_into_a_scroll_and_cancels_the_button():
     root.update([touch("down", x + 3, y + 3)])
     assert button.pressed
     root.update([touch("move", x + 3, y - 2)])
-    assert not button.pressed and view.scroll_y == 0  # Past the slop, no jump
+    assert not button.pressed and view.scroll_y == 5 - view.theme.drag_distance
     root.update([touch("move", x + 3, y - 12), touch("up", x + 3, y - 12)])
-    assert view.scroll_y == 10
+    assert view.scroll_y == 15 - view.theme.drag_distance
     assert clicks == []
 
 
@@ -441,6 +459,21 @@ def test_context_menu_opens_at_a_point_and_stays_on_screen():
     assert menu.y == 21 and menu.x + menu.width <= 158
 
 
+def test_long_menu_scrolls_to_its_selection_and_accepts_the_last_item():
+    anchor = Button("FILES")
+    root = tree(anchor)
+    menu = Menu([(i, str(i)) for i in range(80)], selected=78)
+    selected = []
+    menu.bind(select=lambda _, value: selected.append(value))
+    menu.open(anchor)
+    root.update(key(pyxel.KEY_DOWN))
+    item = menu.items[-1]
+    x, y = item.screen_origin
+    assert item.focused and 0 <= y < y + item.height <= root.height
+    root.update(click(x + 2, y + 2))
+    assert selected == [79]
+
+
 def test_drop_down_commits_a_choice_that_changes_the_value():
     choice = DropDown([1, 2, 3], value=1)
     commits = []
@@ -539,6 +572,17 @@ def test_properties_notify_listeners_and_sync_keeps_two_equal():
     assert (a.zoom, b.zoom) == (2, 2) and seen == [4, 2]
 
 
+def test_replacing_one_animated_attribute_keeps_other_attributes_running():
+    box = Widget()
+    root = tree(box)
+    Animation(duration=4, offset_x=8, offset_y=12).start(box)
+    root.update([])
+    Animation(duration=1, offset_x=20).start(box)
+    for _ in range(3):
+        root.update([])
+    assert (box.offset_x, box.offset_y) == (20, 12)
+
+
 def test_animation_moves_values_over_frames_and_completes():
     box = Widget(width=10, height=10)
     root = tree(box)
@@ -567,4 +611,3 @@ def test_painter_draws_in_local_pixels_clipped_to_the_widget():
     root.draw(target)
     lit = {(x, y) for y in range(40) for x in range(40) if target.pget(x, y) == 8}
     assert lit == {(x, y) for x in range(10, 14) for y in range(20, 23)}
-

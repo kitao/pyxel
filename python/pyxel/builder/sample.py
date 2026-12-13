@@ -1,24 +1,16 @@
-# Example data the mock shows, with helpers that summarize and draw it.
-# Nothing is written back to the files.
+# Bundled resources seed the initial unnamed project and the Import list.
 
 from pathlib import Path
 
 import pyxel
 
 ASSETS = Path(pyxel.__file__).parent / "examples" / "assets"
-PROJECT = "sample.pyxres"  # The file the mock pretends to edit
+PROJECT = "sample.pyxres"
 SOURCES = ("platformer.pyxres", "jump_game.pyxres", "offscreen.pyxres")
 NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
-TONE_COLORS = {0: 3, 1: 2, 2: 8, 3: 4}
+DEFAULT_SOUND_SPEED = pyxel.Sound().speed
+NOTE_COLOR = 8
 TONE_NAMES = {0: "TRIANGLE", 1: "SQUARE", 2: "PULSE", 3: "NOISE"}
-FX_NAMES = {
-    0: "NONE",
-    1: "SLIDE",
-    2: "VIBRATO",
-    3: "FADEOUT",
-    4: "HALF-FADEOUT",
-    5: "QUARTER-FADEOUT",
-}
 LOSS_COLOR = 8  # Data that an action would remove
 OK_COLOR = 3
 ART = 16  # Slots 16-31 hold the artwork's own copy of colors 0-15
@@ -27,22 +19,44 @@ SPARE = 32  # A slot after them, for a color shown apart from the artwork
 SUMMARIES = []  # What each source file holds, for Import
 
 
-# The items of a resource file, with a small picture of each image. This loads
-# the file over Pyxel's banks, so it runs before the shown data is loaded.
+# Read a source without letting its banks or companion palette become the
+# project. Pyxel.load replaces the selected banks, leaving omitted banks alone.
 def summarize(path):
-    pyxel.load(str(path))
+    path = Path(path)
+    banks = (pyxel.images, pyxel.tilemaps, pyxel.sounds, pyxel.musics)
+    previous = [list(bank) for bank in banks]
+    colors = list(pyxel.colors)
+    try:
+        # Tilemap-only files can refer to an existing image bank number.
+        # A serialized image always has positive dimensions. Empty sentinels
+        # allow a map-only file to refer to the destination's image banks.
+        pyxel.images[:] = [pyxel.Image(0, 0)] * len(previous[0])
+        for bank in banks[1:]:
+            bank[:] = []
+        try:
+            pyxel.load(str(path))
+        except Exception as err:
+            # The native resource loader reports malformed files as Exception.
+            raise ValueError(str(err)) from err
+        return _source_items(path)
+    finally:
+        for bank, saved in zip(banks, previous):
+            bank[:] = saved
+        pyxel.colors[:] = colors
 
+
+def _source_items(path):
     items = []
     for i, img in enumerate(pyxel.images):
-        if has_pixels(img):
-            thumb = pyxel.Image(31, 15)
-            for py in range(15):
-                for px in range(31):
-                    thumb.pset(px, py, img.pget(px * 4, py * 8))
-            items.append({"kind": "IMAGE", "index": i, "count": 1, "thumb": thumb})
+        if img.width and img.height and has_image_data(img):
+            divisor = max(1, -(-img.width // 31), -(-img.height // 15))
+            thumb = reduced(img.pget, img.width, img.height, divisor)
+            items.append(
+                {"kind": "IMAGE", "index": i, "count": 1, "thumb": thumb, "data": img}
+            )
 
     for i, tm in enumerate(pyxel.tilemaps):
-        if has_tiles(tm):
+        if has_tilemap_data(tm):
             src = tm.imgsrc if isinstance(tm.imgsrc, int) else 0
             items.append(
                 {
@@ -51,14 +65,24 @@ def summarize(path):
                     "count": 1,
                     "needs": f"IMAGE {src}",
                     "imgsrc": src,
+                    "data": tm,
                 }
             )
 
-    sounds = [i for i, s in enumerate(pyxel.sounds) if s.notes]
-    if sounds:
-        items.append(
-            {"kind": "SOUNDS", "index": sounds[0], "count": sounds[-1] - sounds[0] + 1}
-        )
+    # Group adjacent nonempty sounds. A hole in the file must not erase
+    # an unrelated sound at the destination.
+    for i, sound in enumerate(pyxel.sounds):
+        if not has_sound(sound):
+            continue
+        if (
+            items
+            and items[-1]["kind"] == "SOUNDS"
+            and items[-1]["index"] + items[-1]["count"] == i
+        ):
+            items[-1]["data"].append(sound)
+            items[-1]["count"] += 1
+        else:
+            items.append({"kind": "SOUNDS", "index": i, "count": 1, "data": [sound]})
 
     for i, m in enumerate(pyxel.musics):
         if any(len(seq) for seq in m.seqs):
@@ -69,24 +93,35 @@ def summarize(path):
                     "index": i,
                     "count": 1,
                     "needs": f"SOUNDS {ids[0]}-{ids[-1]}",
+                    "data": [list(seq) for seq in m.seqs],
                 }
             )
 
-    return {"name": path.name, "items": items}
+    return {"name": path.name, "path": path, "items": items}
 
 
-# Whether an image or a tilemap holds anything, judged on a sparse grid
-def has_pixels(img):
-    return any(
-        img.pget(x, y) for y in range(0, img.height, 4) for x in range(0, img.width, 4)
+def has_image_data(img):
+    return (img.width, img.height) != (pyxel.IMAGE_SIZE,) * 2 or any(
+        bytes(img.data_ptr())
     )
 
 
-def has_tiles(tm):
-    return any(
-        tm.pget(x, y) != (0, 0)
-        for y in range(0, tm.height, 2)
-        for x in range(0, tm.width, 2)
+def has_tilemap_data(tm):
+    return (
+        (tm.width, tm.height) != (pyxel.TILEMAP_SIZE,) * 2
+        or tm.imgsrc != 0
+        or any(bytes(tm.data_ptr()))
+    )
+
+
+def has_sound(sound):
+    return bool(
+        sound.notes
+        or sound.tones
+        or sound.volumes
+        or sound.effects
+        or sound.speed != DEFAULT_SOUND_SPEED
+        or sound.total_sec() != 0
     )
 
 
@@ -122,24 +157,21 @@ def expand(values, n, default):
     return [values[k % len(values)] for k in range(n)]
 
 
-def steps(sound):
-    notes = list(sound.notes)
-    n = len(notes)
-    return (
-        notes,
-        expand(sound.tones, n, 0),
-        expand(sound.volumes, n, 7),
-        expand(sound.effects, n, 0),
-    )
-
-
 def ticks(sound):
-    return len(sound.notes) * sound.speed
+    seconds = sound.total_sec()
+    return float("inf") if seconds is None else seconds * 120
 
 
-# The shape of a melody: one short bar per note, in its tone's color
+def duration_label(sound):
+    seconds = sound.total_sec()
+    return "NO FIXED END" if seconds is None else f"{seconds:.1f} SEC"
+
+
+# The shape of a melody, one short bar per note
 def contour(g, sound, x, y, w, h, color=None):
-    notes, tones, _, _ = steps(sound)
+    notes = sound.notes[:]
+    if color is None:
+        color = NOTE_COLOR
     n = len(notes)
     if n == 0:
         return
@@ -156,8 +188,7 @@ def contour(g, sound, x, y, w, h, color=None):
             continue
         x0, x1 = x + i * w // n, x + (i + 1) * w // n
         py = y + h - 1 - (note - low) * (h - 1) // span
-        col = color if color is not None else TONE_COLORS.get(tones[i], 1)
-        g.rect(x0, py, max(1, x1 - x0), 1, col)
+        g.rect(x0, py, max(1, x1 - x0), 1, color)
 
 
 def used_sounds(music=None):
@@ -167,10 +198,12 @@ def used_sounds(music=None):
 
 # A w x h picture reduced by d, each block keeping its most common nonzero
 # color
-def reduced(color, w, h, d):
-    img = pyxel.Image((w + d - 1) // d, (h + d - 1) // d)
-    for y in range(img.height):
-        for x in range(img.width):
+def reduced(color, w, h, d, img=None, area=None):
+    if img is None:
+        img = pyxel.Image((w + d - 1) // d, (h + d - 1) // d)
+    left, top, width, height = (0, 0, w, h) if area is None else area
+    for y in range(top // d, -(-(top + height) // d)):
+        for x in range(left // d, -(-(left + width) // d)):
             counts = {}
             for j in range(min(d, h - y * d)):
                 for i in range(min(d, w - x * d)):

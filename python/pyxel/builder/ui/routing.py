@@ -189,8 +189,8 @@ class RootState:
 
     # Popups
 
-    def open(self, popup, anchor=None):
-        if not self.commit_focus():
+    def open(self, popup, anchor=None, *, preserve_edit=False):
+        if not preserve_edit and not self.commit_focus():
             return False
         if popup.parent is not None:
             raise ValueError("Popup is already open or attached")
@@ -198,7 +198,11 @@ class RootState:
         self.cancel_all()
         popup.parent = self.root  # Attached above the tree, not a child
         self.layers.append(Layer(popup, anchor, self.focus))
-        self._move_focus(None)
+        if preserve_edit:
+            # Keep the draft and caret while the user decides whether to leave.
+            self.focus = None
+        else:
+            self._move_focus(None)
 
         self.arrange()
         order = self.focus_order()
@@ -215,6 +219,7 @@ class RootState:
             if self.focus is not None:
                 self.focus.cancel_edit()
             self._move_focus(None)
+            self.detach(layer.popup)
             layer.popup.parent = None
 
             previous = layer.previous_focus
@@ -245,11 +250,41 @@ class RootState:
             if owner is not None and self.attached(owner):
                 self.call(owner, "on_key_cancel", Event("key_cancel", key=key))
 
+    def finish_drags(self):
+        for pointer in tuple(self.pointers.values()):
+            if pointer.owner is not None and self.attached(pointer.owner):
+                pointer.owner.finish_drag()
+
     def cancel_all(self):
         self.last_click = None
         for pid in tuple(self.pointers):
             self.cancel_pointer(pid)
         self.cancel_keys()
+
+    def detach(self, subtree):
+        def inside(widget):
+            return widget is not None and subtree in widget.ancestors()
+
+        for layer in tuple(reversed(self.layers)):
+            if inside(layer.anchor):
+                self.close(layer.popup)
+        for pid, pointer in tuple(self.pointers.items()):
+            if inside(pointer.owner):
+                self.cancel_pointer(pid)
+        for pid, drag in tuple(self.drags.items()):
+            if inside(drag.target):
+                old, drag.target = drag.target, None
+                self._drag_event(drag, old, "on_drag_leave", self.pointers.get(pid))
+        for key, owner in tuple(self.keys.items()):
+            if inside(owner):
+                del self.keys[key]
+                self.call(owner, "on_key_cancel", Event("key_cancel", key=key))
+        if inside(self.focus):
+            self.focus.cancel_edit()
+            self._move_focus(None)
+        if self.hover_path and inside(self.hover_path[0]):
+            self.update_hover(None)
+        self.animations[:] = [run for run in self.animations if not inside(run.widget)]
 
     def validate(self):
         for pid, pointer in tuple(self.pointers.items()):
@@ -313,6 +348,7 @@ class RootState:
             self.file_drop(e)
         elif kind == "cancel":
             self.cancel_all()
+            self.mouse = None
             self.update_hover(None)
         elif kind == "mouse_leave":
             self.mouse = None
@@ -346,7 +382,9 @@ class RootState:
             popups = [entry.popup for entry in self.layers]
             if layer is not popups[-1]:
                 self.close(popups[popups.index(layer) + 1])  # Back to that menu
-        if not self.commit_focus(target):
+        if not (target is not None and target.cancels_edit) and not self.commit_focus(
+            target
+        ):
             self.ignored.add(pid)
             return
 
@@ -358,9 +396,12 @@ class RootState:
             scope = self.layer_of(target)
             for node in tuple(target.ancestors()):
                 accepts = e.device != "mouse" or e.button in node.mouse_buttons
-                if accepts and self.call(node, "on_pointer_down", e):
-                    owner = node
-                    break
+                if accepts:
+                    pointer.owner = node
+                    if self.call(node, "on_pointer_down", e):
+                        owner = node
+                        break
+                    pointer.owner = None
                 if node is scope or not self.alive(target):
                     break
 
@@ -390,8 +431,7 @@ class RootState:
 
         pointer.x, pointer.y = e.x, e.y
         e = replace(e, pointer=pointer)
-        if self._take_for_pan(pointer):
-            return
+        self._take_for_pan(pointer)
         drag = self.drags.get(pid)
         if drag is not None and self._move_drag(drag, pointer, e):
             return
@@ -434,6 +474,7 @@ class RootState:
         self.bubble(target, "on_wheel", e)
 
     def key_down(self, e):
+        self.last_click = None
         if e.repeat and e.key in self.keys:
             owner = self.keys[e.key]
             if owner is not None and self.alive(owner):
@@ -503,6 +544,8 @@ class RootState:
     def file_drop(self, e):
         x, y = self.mouse or (0, 0)
         target = self.hit(x, y) or self.scope
+        if not self.commit_focus():
+            return
         e = replace(e, screen_x=x, screen_y=y)
         self.bubble(target, "on_file_drop", e)
 

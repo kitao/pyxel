@@ -17,12 +17,16 @@ TOOL_CURSORS = {
 }
 
 
+# Only interior grid lines. The view's frame already marks its boundaries.
+def grid_lines(start, stop, spacing):
+    return range((start // spacing + 1) * spacing, stop, spacing)
+
+
 # Units of a source shown zoomed, as the content of a ScrollView. A unit is a
 # pixel (cell=1) or a tile (cell=8). size() gives the source size in units, and
 # paint(g, x, y, u, v, w, h, zoom) draws units u, v, w x h with their top left
 # at local pixel x, y. The view reacts to the tool: select drags a selection
-# and reports select(selection) on release, pick reports pick(u, v), bucket
-# reports draw(tool) on press, and the other drawing tools on release.
+# on release, pick reports a unit, and drawing reports a cancellable stroke.
 class PixelView(Widget):
     # Variables:
     #   zoom
@@ -33,27 +37,51 @@ class PixelView(Widget):
     # Events:
     #   select (selection)
     #   pick (u, v)
-    #   draw (tool)
+    #   stroke_begin (tool, unit, constrain)
+    #   stroke_move (unit)
+    #   stroke_end ()
+    #   stroke_cancel ()
 
-    events = ("select", "pick", "draw")
+    events = (
+        "select",
+        "pick",
+        "stroke_begin",
+        "stroke_move",
+        "stroke_end",
+        "stroke_cancel",
+    )
+    focusable = True
     zoom = Property(1)
     tool = Property("select")
     grid = Property(False)
     selection = Property(None)  # (u, v, w, h) in units
     selection_style = "dashed"  # Or "frame", the viewport marker
-    deselects_on_click = True  # Whether a click without a drag clears it
 
-    def __init__(self, size, paint, *, cell=1, zoom=1, tool="select", **kw):
+    def __init__(
+        self, size, paint, *, cell=1, zoom=1, tool="select", paint_brush=None, **kw
+    ):
         super().__init__(**kw)
         self.source_size, self.paint, self.cell = size, paint, cell
+        self.paint_brush = paint_brush
         self.zoom, self.tool = zoom, tool
         self.hover_unit = None
         self._drag = None
         self._frames = 0  # Moves the selection's dashes
+        self.bind(tool=lambda *_: self.finish_drag(), zoom=self.__on_zoom_change)
 
     @property
     def unit(self):
-        return self.zoom * self.cell
+        return int(self.zoom * self.cell)
+
+    @property
+    def grid_spacing(self):
+        if self.cell != 1 and self.unit >= 8:
+            return 1  # Each tile has its own boundary
+        longest_side = max(self.source_size())
+        spacing = 8
+        while spacing * self.unit < 64 and spacing * 2 < longest_side:
+            spacing *= 2
+        return spacing
 
     @property
     def view(self):
@@ -65,6 +93,10 @@ class PixelView(Widget):
     @property
     def mouse_buttons(self):
         return () if self.tool == "hand" else (pyxel.MOUSE_BUTTON_LEFT,)
+
+    @property
+    def yields_to_pan(self):
+        return self.tool in ("hand", "pick")
 
     def preferred_size(self):
         w, h = self.source_size()
@@ -79,10 +111,34 @@ class PixelView(Widget):
         w, h = self.source_size()
         return max(0, min(w - 1, x // self.unit)), max(0, min(h - 1, y // self.unit))
 
+    def center_on(self, x, y):
+        view = self.view
+        view.scroll_to(
+            x * self.unit - view.view_width / 2, y * self.unit - view.view_height / 2
+        )
+
+    def reveal_units(self, x, y, w, h):
+        view = self.view
+        if self.shown and view.view_width and view.view_height:
+            unit = self.unit
+            view.viewport.reveal(x * unit, y * unit, w * unit, h * unit)
+
     def cursor_at(self, x, y):
         return TOOL_CURSORS.get(self.tool)
 
     # Event handlers
+
+    def __on_zoom_change(self, *_):
+        self.finish_drag()
+        view = self.view
+        if view is None:
+            return
+        old_x, old_y = view.unit
+        w, h = self.source_size()
+        cx = view.scroll_x / old_x + min(w, view.view_width / old_x) / 2
+        cy = view.scroll_y / old_y + min(h, view.view_height / old_y) / 2
+        view.unit = (self.unit, self.unit)
+        self.center_on(cx, cy)
 
     def on_pointer_hover(self, e):
         self.hover_unit = self.unit_at(e.x, e.y)
@@ -97,58 +153,85 @@ class PixelView(Widget):
         if unit is None:
             return True
 
-        if self.tool == "pick":
+        if self.tool == "hand":
+            return False
+        self.request_focus()
+        if self.tool == "pick" and e.device != "touch":
             self.dispatch("pick", *unit)
-        elif self.tool == "select":
-            self._drag = (e.pointer.id, unit, self.selection)
-            self.selection = (*unit, 1, 1)
-        elif self.tool == "bucket":
-            self.dispatch("draw", self.tool)
         else:
-            self._drag = (e.pointer.id, unit, None)
+            self._drag = (e.pointer.id, self.tool, unit, self.selection)
+            if self.tool == "select":
+                self.selection = (*unit, 1, 1)
+            elif self.tool != "pick":
+                self.dispatch("stroke_begin", self.tool, unit, e.shift)
         return True
 
+    def _drag_unit(self, e):
+        view = self.view
+        if view is None:
+            return self.clamp_unit(e.x, e.y)
+        local = e.at(view.viewport)
+        return self.clamp_unit(
+            view.scroll_x + max(0, min(view.view_width - 1, local.x)),
+            view.scroll_y + max(0, min(view.view_height - 1, local.y)),
+        )
+
+    def _drag_to(self, unit):
+        _, tool, start, _ = self._drag
+        if tool == "select":
+            u, v = start
+            x, y = unit
+            self.selection = min(u, x), min(v, y), abs(u - x) + 1, abs(v - y) + 1
+        elif tool != "pick":
+            self.dispatch("stroke_move", unit)
+
     def on_pointer_move(self, e):
-        if self._drag is None or self._drag[0] != e.pointer.id:
-            return True
-        if self.tool == "select":
-            view = self.view
-            if view is not None:
-                vx, vy = (
-                    e.x - view.scroll_x + view.viewport.x,
-                    e.y - view.scroll_y + view.viewport.y,
-                )
-                view.edge_scroll(vx, vy)
-            u0, v0 = self._drag[1]
-            u1, v1 = self.clamp_unit(e.x, e.y)
-            self.selection = (
-                min(u0, u1),
-                min(v0, v1),
-                abs(u1 - u0) + 1,
-                abs(v1 - v0) + 1,
-            )
+        if self._drag is not None and self._drag[0] == e.pointer.id:
+            if self.tool == "select" and self.view is not None:
+                view = self.view
+                local = e.at(view)
+                view.edge_scroll(local.x, local.y)
+            self._drag_to(self._drag_unit(e))
         return True
 
     def on_pointer_up(self, e):
         if self._drag is None or self._drag[0] != e.pointer.id:
             return True
-        _, start, _ = self._drag
-        self._drag = None
-        if self.tool == "select":
-            single = self.selection and self.selection[2:] == (1, 1)
-            clicked = single and self.unit_at(e.x, e.y) == start
-            if clicked and self.deselects_on_click:
-                self.selection = None
-            self.dispatch("select", self.selection)
+        _, tool, start, _ = self._drag
+        self._drag_to(self._drag_unit(e))
+        if tool == "pick":
+            self._drag = None
+            if self.unit_at(e.x, e.y) == start:
+                self.dispatch("pick", *start)
         else:
-            self.dispatch("draw", self.tool)
+            self.finish_drag()
+        return True
+
+    def finish_drag(self):
+        if self._drag is None:
+            return False
+        _, tool, _, _ = self._drag
+        self._drag = None
+        if tool == "select":
+            self.dispatch("select", self.selection)
+        elif tool != "pick":
+            self.dispatch("stroke_end")
+        return True
+
+    def cancel_drag(self):
+        if self._drag is None:
+            return False
+        _, tool, _, selection = self._drag
+        self._drag = None
+        if tool == "select":
+            self.selection = selection
+        elif tool != "pick":
+            self.dispatch("stroke_cancel")
         return True
 
     def on_pointer_cancel(self, e):
         if self._drag is not None and self._drag[0] == e.pointer.id:
-            if self.tool == "select":
-                self.selection = self._drag[2]
-            self._drag = None
+            self.cancel_drag()
         return True
 
     def on_update(self):
@@ -171,14 +254,8 @@ class PixelView(Widget):
         g.rect(u0 * unit, v0 * unit, (u1 - u0) * unit, (v1 - v0) * unit, 0)
         self.paint(g, u0 * unit, v0 * unit, u0, v0, u1 - u0, v1 - v0, self.zoom)
 
-        if self.grid and unit >= 8:
-            step = 8 * self.zoom if self.cell == 1 else unit
-            for gx in range(-(-u0 * unit // step) * step, u1 * unit, step):
-                if gx > 0:
-                    g.vline(gx, v0 * unit, (v1 - v0) * unit, theme.secondary)
-            for gy in range(-(-v0 * unit // step) * step, v1 * unit, step):
-                if gy > 0:
-                    g.hline(u0 * unit, gy, (u1 - u0) * unit, theme.secondary)
+        if self.grid:
+            self._draw_grid(g, cx - ox, cy - oy, cw, ch)
 
         if self.selection:
             su, sv, sw, sh = self.selection
@@ -191,13 +268,18 @@ class PixelView(Widget):
 
         hover = self.hover_unit
         if hover and self._drag is None and self.tool not in ("hand", "pick", "select"):
-            g.rectb(
-                hover[0] * unit,
-                hover[1] * unit,
-                unit,
-                unit,
-                theme.face if unit >= 4 else theme.ink,
-            )
+            x, y = hover[0] * unit, hover[1] * unit
+            if self.tool == "pencil" and self.paint_brush:
+                self.paint_brush(g, x, y, *hover)
+            else:
+                g.rectb(x, y, unit, unit, theme.face if unit >= 4 else theme.ink)
+
+    def _draw_grid(self, g, left, top, width, height):
+        step = self.grid_spacing * self.unit
+        for x in grid_lines(left, left + width - 1, step):
+            g.vline(x, top, height, g.theme.secondary)
+        for y in grid_lines(top, top + height - 1, step):
+            g.hline(left, y, width, g.theme.secondary)
 
 
 # The whole of a source, reduced to one pixel per divisor() units of a
@@ -221,17 +303,17 @@ class Overview(Widget):
 
     def hint_at(self, x, y):
         d = self.divisor()
-        return self.hint.format(x=(x - 1) * d, y=(y - 1) * d)
+        w, h = self.pixel_view.source_size()
+        return self.hint.format(
+            x=max(0, min(w - 1, (x - 1) * d)), y=max(0, min(h - 1, (y - 1) * d))
+        )
 
     # Helpers
 
     def _move_to(self, x, y):
         pv = self.pixel_view
-        view = pv.view
         d = self.divisor()  # One overview pixel is d units of the view
-        unit = pv.unit
-        cx, cy = (x - 1) * d * unit, (y - 1) * d * unit
-        view.scroll_to(cx - view.view_width // 2, cy - view.view_height // 2)
+        pv.center_on((x - 1) * d, (y - 1) * d)
 
     # Event handlers
 
@@ -259,8 +341,8 @@ class Overview(Widget):
         d = self.divisor()
         unit = pv.unit
         x, y = view.scroll_x // unit // d, view.scroll_y // unit // d
-        w = max(1, view.view_width // unit // d)
-        h = max(1, view.view_height // unit // d)
+        w = max(1, min(img.width - x, -(-view.view_width // (unit * d))))
+        h = max(1, min(img.height - y, -(-view.view_height // (unit * d))))
         view_frame(g, 1 + x, 1 + y, w, h)
 
 

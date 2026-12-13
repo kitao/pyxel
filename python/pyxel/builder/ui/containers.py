@@ -1,8 +1,8 @@
 import pyxel
 
-from .controls import ACTIVATE_KEYS, ENTER_KEYS, Button, Label, fit
+from .controls import ACTIVATE_KEYS, ENTER_KEYS, Button, Label
 from .icons import ICONS
-from .layout import Fill, Gap, Row
+from .layout import Column, Fill, Gap, Row
 from .properties import Property
 from .widget import Widget
 
@@ -220,12 +220,13 @@ class _Viewport(Widget):
         return view.content_height > view.view_height
 
     def begin_pan(self, pointer):
-        self._pans[pointer.id] = (
-            pointer.x,
-            pointer.y,
-            self.view.scroll_x,
-            self.view.scroll_y,
-        )
+        x, y = pointer.start_x, pointer.start_y
+        if pointer.device == "touch":
+            dx, dy = pointer.moved
+            distance = max(abs(dx), abs(dy), 1)
+            x += round(dx * self.theme.drag_distance / distance)
+            y += round(dy * self.theme.drag_distance / distance)
+        self._pans[pointer.id] = (x, y, self.view.scroll_x, self.view.scroll_y)
 
     def cursor_at(self, x, y):
         if self._pans:
@@ -248,10 +249,12 @@ class _Viewport(Widget):
             dx, dy = e.screen_x - x, e.screen_y - y
             if max(abs(dx), abs(dy)) >= self.theme.drag_distance:
                 e.pointer.data["moved"] = True
-            self.view.scroll_to(sx - dx, sy - dy)
+            if e.device == "touch" or e.pointer.data.get("moved"):
+                self.view.scroll_to(sx - dx, sy - dy)
         return True
 
     def on_pointer_up(self, e):
+        self.on_pointer_move(e)
         started = self._pans.pop(e.pointer.id, None)
         if started and e.device == "mouse" and not e.pointer.data.get("moved"):
             # A button press that did not move is a click on the content
@@ -423,8 +426,8 @@ class ScrollView(Widget):
 
 # A framed area with an optional header and footer row. The header holds the
 # title and header widgets; a Fill among them sends the rest to the right end.
-# A foldable panel ends its header with a fold button, and folded shows only
-# the header.
+# A panel can fold up or down to leave just its header. The button points
+# where the panel edge will move.
 class Panel(Widget):
     # Variables:
     #   folded
@@ -444,13 +447,15 @@ class Panel(Widget):
         *,
         header=(),
         footer=(),
-        foldable=False,
+        fold_direction=None,
         folded=False,
         floating=False,
         **kw,
     ):
         super().__init__(**kw)
-        self.foldable, self.floating = foldable, floating
+        if fold_direction not in (None, "up", "down"):
+            raise ValueError("fold_direction must be 'up', 'down' or None")
+        self.fold_direction, self.floating = fold_direction, floating
         self.title = title
         self.folded = folded
 
@@ -460,8 +465,8 @@ class Panel(Widget):
         items = [self.caption, *header] if title else header
 
         self.fold_button = None
-        if foldable:
-            self.fold_button = Button(icon=ICONS["chev_up"])
+        if fold_direction:
+            self.fold_button = Button()
             self.fold_button.bind(
                 click=lambda _: setattr(self, "folded", not self.folded)
             )
@@ -547,10 +552,11 @@ class Panel(Widget):
     # Event handlers
 
     def __on_folded_change(self, _, folded):
-        self.fold_button.icon = ICONS["chev_down" if folded else "chev_up"]
+        down = (self.fold_direction == "down") != folded
+        self.fold_button.icon = ICONS["chev_down" if down else "chev_up"]
         self.fold_button.hint = lambda: self.theme.phrase(
-            "unfold" if folded else "fold"
-        )
+            "unfold" if folded else "fold", title=self.title
+        ).strip()
 
     # Drawing
 
@@ -581,11 +587,11 @@ class Popup(Widget):
     # goes away. It is placed next to at, a screen point (x, y) or rect
     # (x, y, w, h) that defaults to anchor's rect, on side "below" (a list) or
     # "right" (a submenu).
-    def open(self, anchor, *, at=None, side="below"):
+    def open(self, anchor, *, at=None, side="below", preserve_edit=False):
         if side not in ("below", "right"):
             raise ValueError(f"side must be 'below' or 'right', not '{side}'")
         self.anchor, self.at, self.side = anchor, at, side
-        return anchor.root._state().open(self, anchor)
+        return anchor.root._state().open(self, anchor, preserve_edit=preserve_edit)
 
     def close(self):
         root = self.parent
@@ -640,6 +646,11 @@ class MenuItem(Button):
         super().__init__(text, **kw)
         self.value, self.selected = value, selected
 
+    def preferred_size(self):
+        return self.theme.text_width(
+            self.text
+        ) + 2 * self.theme.pad, self.theme.line_height(self.text) + 4
+
     def on_draw(self, g):
         theme = self.theme
         if self.selected:
@@ -647,8 +658,12 @@ class MenuItem(Button):
         elif self.hovered or self.pressed or self.focused:
             g.rect(0, 0, self.width, self.height, theme.selection)
         ink = theme.face if self.selected else theme.ink
-        chars = (self.width - 2 * theme.pad + 1) // theme.char_width
-        g.text(theme.pad, 2, fit(self.text, chars), ink)
+        g.text(
+            theme.pad,
+            (self.height - theme.text_height) // 2,
+            theme.fit_text(self.text, self.width - 2 * theme.pad, middle=True),
+            ink,
+        )
 
 
 class Menu(Popup):
@@ -660,31 +675,56 @@ class Menu(Popup):
     #   close
 
     events = ("select",)
-    item_height = 9
     outset = (0, 0, 1, 1)
 
     def __init__(self, items, *, selected=None, min_width=0, **kw):
         super().__init__(**kw)
         self.min_width = min_width
+        self.scroll = None
         for value, text in items:
             item = self.add_child(MenuItem(value, text, selected=value == selected))
             item.bind(click=self.__on_item_click)
+        self.items = self.children
 
     def initial_focus(self):
-        return next((c for c in self.children if c.selected), None)
+        selected = next((c for c in self.items if c.selected), None)
+        if selected is not None:
+            selected.scroll_into_view()
+        return selected
 
     def preferred_size(self):
         theme = self.theme
-        texts = [theme.text_width(item.text) for item in self.children]
+        texts = [theme.text_width(item.text) for item in self.items]
         width = max(self.min_width, 2 * (1 + theme.pad) + max(texts, default=0))
-        return width, len(self.children) * self.item_height + 4
+        height = sum(theme.line_height(item.text) + 4 for item in self.items) + 4
+        if self.parent and height > self.root.height - 2:
+            width += theme.track + theme.scroll_gap
+            height = self.root.height - 2
+        return min(width, self.root.width - 2) if self.parent else width, height
 
     def layout(self):
         self.width, self.height = self.measure()
         self.x, self.y = self.place(self.width, self.height)
-        for i, item in enumerate(self.children):
-            item.x, item.y = 1, 2 + i * self.item_height
-            item.width, item.height = self.width - 2, self.item_height
+        if (
+            self.scroll is None
+            and sum(item.measure()[1] for item in self.items) > self.height - 4
+        ):
+            self.clear_children()
+            self.scroll = self.add_child(
+                ScrollView(Column(*self.items, gap=0), bars="v", framed=False, fit="x")
+            )
+        if self.scroll is not None:
+            self.scroll.x, self.scroll.y = 1, 2
+            self.scroll.width, self.scroll.height = self.width - 2, self.height - 4
+            return
+        y = 2
+        for item in self.items:
+            item.x, item.y = 1, y
+            item.width, item.height = (
+                self.width - 2,
+                self.theme.line_height(item.text) + 4,
+            )
+            y += item.height
 
     # Event handlers
 
@@ -695,7 +735,7 @@ class Menu(Popup):
     def on_key_down(self, e):
         if e.key not in (pyxel.KEY_UP, pyxel.KEY_DOWN):
             return False
-        items = self.children
+        items = self.items
         if not items:
             return True
         state = self.root._state()
@@ -776,10 +816,12 @@ class DropDown(Button):
             g.raised(0, 0, self.width, self.height, face, latched=opened)
             ink = theme.face if opened else theme.ink
 
-        chars = (self.width - 1 - theme.pad - 12) // theme.char_width
-        text = fit(self.format(self.value), chars)
-        g.text(1 + theme.pad, (self.height - theme.text_height) // 2, text, ink)
+        text = theme.fit_text(
+            self.format(self.value), self.width - theme.pad - 12, middle=True
+        )
         g.arrow_down(self.width - 9, 6, ink)
+        g.clip(1 + theme.pad, 1, self.width - theme.pad - 12, self.height - 2)
+        g.text(1 + theme.pad, (self.height - theme.text_height) // 2, text, ink)
 
 
 # An icon part that clicks and an arrow part that opens a menu of more.
@@ -837,6 +879,12 @@ class SplitButton(Button):
             return True
         return super().on_pointer_up(e)
 
+    def on_key_down(self, e):
+        if e.key == pyxel.KEY_DOWN and not e.control and self.items:
+            self.open_menu()
+            return True
+        return super().on_key_down(e)
+
     # Drawing
 
     def on_draw(self, g):
@@ -879,6 +927,7 @@ class Dialog(Popup):
         self.ok_text, self.cancel_text = ok, cancel
         self.ok_button = Button(primary=True)
         self.cancel_button = Button(hint=lambda: self.theme.phrase("cancel_hint"))
+        self.cancel_button.cancels_edit = True
         self.ok_button.bind(click=lambda _: self.accept())
         self.cancel_button.bind(click=lambda _: self.dismiss())
         self.bind(ok_enabled=lambda _, on: setattr(self.ok_button, "enabled", on))
@@ -906,9 +955,8 @@ class Dialog(Popup):
     # The first entry of the body, or else the confirming button, so that
     # Enter accepts
     def initial_focus(self):
-        buttons = (self.cancel_button, self.ok_button)
         order = self.root._state().focus_order()
-        entry = next((w for w in order if w not in buttons), None)
+        entry = next((w for w in order if self.panel.body in w.ancestors()), None)
         if entry is None and self.ok_button in order:
             return self.ok_button
         return entry

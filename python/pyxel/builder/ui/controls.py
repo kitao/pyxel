@@ -86,13 +86,9 @@ class Button(Widget):
         if self.icon is not None and not self.text:
             return theme.icon_width, theme.control_height
         for width in (theme.wide_width, theme.long_width, theme.chip_width):
-            if len(self.text) <= self.text_chars(width):
+            if theme.text_width(self.text) <= width - 2 * (1 + theme.pad):
                 return width, theme.control_height
         return theme.chip_width, theme.control_height
-
-    def text_chars(self, width):
-        theme = self.theme
-        return (width - 2 * (1 + theme.pad) + 1) // theme.char_width
 
     # Activation
 
@@ -203,12 +199,19 @@ class Button(Widget):
 
     def draw_content(self, g, ink, face, dy):
         theme = self.theme
+        available = self.width - 2 * theme.pad
+        icon_width = 0
+        if self.icon is not None and self.text:
+            icon_width = ink_box(tuple(self.icon))[2] + theme.gap
+        text = theme.fit_text(self.text, available - icon_width)
+        x = (self.width - icon_width - theme.text_width(text) + 1) // 2
         if self.icon is not None:
-            g.icon_in(1, 1 + dy, self.width - 2, self.height - 2, self.icon, ink, face)
-        if self.text:
-            text = fit(self.text, self.text_chars(self.width))
-            x = (self.width - theme.text_width(text) + 1) // 2
-            g.text(x, (self.height - theme.text_height) // 2 + dy, text, ink)
+            left, width = (x, icon_width - theme.gap) if text else (1, self.width - 2)
+            g.icon_in(left, 1 + dy, width, self.height - 2, self.icon, ink, face)
+        if text:
+            g.text(
+                x + icon_width, (self.height - theme.text_height) // 2 + dy, text, ink
+            )
 
 
 class ToggleButton(Button):
@@ -277,44 +280,14 @@ class CheckBox(Button):
         theme = self.theme
         ink = theme.ink if self.enabled else theme.muted
         top = (self.height - 9) // 2
-        g.frame(0, top, 9, 9, ink, theme.face)
+        face = theme.selection if self.enabled and self.down else theme.face
+        g.frame(0, top, 9, 9, ink, face)
         if self.value:
             g.rect(2, top + 2, 5, 5, ink)
         if self.text:
             g.text(
                 9 + theme.pad, (self.height - theme.text_height) // 2, self.text, ink
             )
-
-
-# Plain text that switches a rarely used mode. Without a frame it does not
-# invite a click; off and disabled both look muted.
-class TextToggle(Button):
-    # Variables:
-    #   value
-    #   text
-    #
-    # Events:
-    #   click
-
-    kind = "label"
-    value = Property(False)
-    outset = (0, 0, 0, 0)
-
-    def __init__(self, text="", *, value=False, **kw):
-        super().__init__(text, **kw)
-        self.value = value
-
-    def preferred_size(self):
-        theme = self.theme
-        return theme.text_width(self.text), theme.control_height
-
-    def on_click(self):
-        self.value = not self.value
-
-    def on_draw(self, g):
-        theme = self.theme
-        color = theme.accent if self.value and self.enabled else theme.muted
-        g.text(0, (self.height - theme.text_height) // 2, self.text, color)
 
 
 class Link(Button):
@@ -490,8 +463,11 @@ class TextField(Widget):
             if not self.commit_edit():
                 return True
             if key in ENTER_KEYS:
-                self.root._state().set_focus(None)
-            return False  # Enter may also confirm a dialog, Tab moves the focus
+                state = self.root._state()
+                state.set_focus(None)
+                # A dialog can accept the same Enter. Screen shortcuts cannot.
+                return state.scope is self.root
+            return False  # Tab moves the focus
 
         if e.control:
             if key == pyxel.KEY_A:
@@ -789,11 +765,29 @@ class Slider(Widget):
         self.value = value
         self._drag = None
 
+    @property
+    def dragging(self):
+        return self._drag is not None
+
     def preferred_size(self):
         return 63, self.theme.control_height
 
     def cursor_at(self, x, y):
         return "grab" if self._drag else self.cursor
+
+    def finish_drag(self):
+        if self._drag is None:
+            return False
+        start = self._drag[2]
+        self._drag = None
+        if self.value != start:
+            self.dispatch("commit", self.value)
+        return True
+
+    def cancel_drag(self):
+        if self._drag is not None:
+            self.value = self._drag[2]
+            self._drag = None
 
     # Helpers
 
@@ -831,16 +825,12 @@ class Slider(Widget):
     def on_pointer_up(self, e):
         if self._drag and self._drag[0] == e.pointer.id:
             self.on_pointer_move(e)
-            start = self._drag[2]
-            self._drag = None
-            if self.value != start:
-                self.dispatch("commit", self.value)
+            self.finish_drag()
         return True
 
     def on_pointer_cancel(self, e):
         if self._drag and self._drag[0] == e.pointer.id:
-            self.value = self._drag[2]
-            self._drag = None
+            self.cancel_drag()
         return True
 
     def on_key_down(self, e):
@@ -889,11 +879,9 @@ class Chip(Button):
             _, _, w, _ = ink_box(tuple(self.icon))
             g.icon_in(x, 1 + dy, w, self.height - 2, self.icon, ink, face)
             x += w + theme.pad
-        room = (self.width - 4 - x + 1) // theme.char_width
         g.text(
-            x, (self.height - theme.text_height) // 2 + dy, fit(self.text, room), ink
+            x,
+            (self.height - theme.text_height) // 2 + dy,
+            theme.fit_text(self.text, self.width - 4 - x, middle=True),
+            ink,
         )
-
-
-def fit(text, chars):
-    return text[: max(0, chars)]

@@ -15,6 +15,7 @@ from ..ui import (
     NumberField,
     Panel,
     Row,
+    ScrollView,
     Slider,
     ToolGroup,
     Widget,
@@ -22,7 +23,6 @@ from ..ui import (
 from .common import (
     LEFT_WIDTH,
     THEME,
-    Screen,
     canvas,
     image_paint,
     number,
@@ -31,6 +31,7 @@ from .common import (
     two_columns,
     zoom_choice,
 )
+from .editing import EditingScreen
 
 ARTWORK = slice(sample.ART, sample.ART + 16)
 
@@ -67,30 +68,37 @@ class UsageBar(Widget):
     def on_draw(self, g):
         theme = self.theme
         count = self.count()
-        width = (self.width - 36) * count // max(1, self.top())
+        label = f"{count} PX"
+        space = max(0, self.width - max(36, theme.text_width(label) + 4))
+        width = space * count // max(1, self.top())
         if count:
             g.rect(0, 0, max(1, width), 5, self.color())
-        g.text(width + 4 if count else 0, 0, f"{count} PX", theme.secondary)
+        g.text(width + 4 if count else 0, 0, label, theme.secondary)
 
 
-class PaletteScreen(Screen):
+class PaletteScreen(EditingScreen):
     # Variables:
-    #   adv
+    #   none
     #
     # Events:
-    #   none
+    #   edited (target)
 
     def __init__(self, app, **kw):
         super().__init__(app, **kw)
         self.color = 12
         self.originals = list(pyxel.colors[ARTWORK])
-        self.edited = self.originals
+        self.colors = self.originals.copy()
+        self._before = False
+        self._clipboard = None
         self.usage = {}
 
         index = number(0, len(pyxel.images) - 1, "IMAGE TO PREVIEW")
         self.preview_index = index
         self.view = PixelView(
-            self.image_size, image_paint(lambda: index.value), zoom=2, tool="pick"
+            self.image_size,
+            image_paint(lambda: pyxel.images[index.value]),
+            zoom=2,
+            tool="pick",
         )
         zoom = zoom_choice([1, 2, 4], 2)
         zoom.bind(value=lambda _, z: setattr(self.view, "zoom", z))
@@ -126,11 +134,21 @@ class PaletteScreen(Screen):
         self.view.bind(
             pick=lambda _, u, v: self.select(pyxel.images[index.value].pget(u, v))
         )
+        self.bind(
+            visible=lambda _, visible: (
+                self.show_before(False) if self._before and not visible else None
+            )
+        )
         self.select(self.color)
 
     # Public methods
 
     def select(self, color):
+        if not 0 <= color < len(self.colors):
+            self.show_message(f"COLOR {color} IS OUTSIDE THE BUILDER PALETTE")
+            return
+        if color != self.color:
+            self.cancel_gesture()
         self.color = color
         self.palette.grid.selected = color
         self.color_panel.title = f"COLOR {color}"
@@ -138,20 +156,44 @@ class PaletteScreen(Screen):
         self.show_rgb()
 
     def set_component(self, k, value):
-        parts = [(self.rgb() >> 16) & 255, (self.rgb() >> 8) & 255, self.rgb() & 255]
-        parts[k] = value
-        self.set_rgb((parts[0] << 16) | (parts[1] << 8) | parts[2])
+        shift = 16 - 8 * k
+        self.set_rgb((self.rgb() & ~(255 << shift)) | (value << shift))
 
     def set_rgb(self, rgb):
-        pyxel.colors[sample.ART + self.color] = rgb
-        self.show_rgb()
+        self.apply_edit(self.color, self.colors[self.color], rgb)
+
+    def restore_edit(self, color, rgb):
+        self.colors[color] = rgb
+        if not self._before:
+            pyxel.colors[sample.ART + color] = rgb
+        self.select(color)
+
+    def cancel_gesture(self):
+        for _, slider in self.fields.values():
+            slider.cancel_drag()
 
     def show_before(self, down):
-        if down:
-            self.edited = list(pyxel.colors[ARTWORK])
-            pyxel.colors[ARTWORK] = self.originals
-        else:
-            pyxel.colors[ARTWORK] = self.edited
+        self._before = down
+        pyxel.colors[ARTWORK] = self.originals if down else self.colors
+        if not down:
+            self.show_preview()
+
+    def copy(self):
+        self._clipboard = self.colors[self.color]
+        self.paste.enabled = True
+
+    def shortcut(self, e):
+        if e.control and not e.alt:
+            if e.key == pyxel.KEY_C:
+                self.copy()
+                return True
+            if e.key == pyxel.KEY_V and self._clipboard is not None:
+                self.set_rgb(self._clipboard)
+                return True
+        return super().shortcut(e)
+
+    def view_fields(self):
+        return (self.preview_index,)
 
     def status(self):
         a, b = self.originals[self.color], self.rgb()
@@ -183,7 +225,10 @@ class PaletteScreen(Screen):
             )
             slider = Slider(0, min=0, max=255, grow=1, hint=f"DRAG TO CHANGE {name}")
             field.bind(commit=lambda *_, k=k, f=field: self.set_component(k, f.value))
-            slider.bind(commit=lambda *_, k=k, s=slider: self.set_component(k, s.value))
+            slider.bind(
+                value=lambda _, value, f=field: self.preview_rgb(f, value),
+                commit=lambda _, value, k=k: self.set_component(k, value),
+            )
             self.fields[name] = (field, slider)
             rows.append(Row(Label(name, width=8), field, Gap(4), slider))
         self.hex = NumberField(0, chars=6, kind="hex", hint="SIX HEX DIGITS")
@@ -191,6 +236,7 @@ class PaletteScreen(Screen):
         rows.append(Row(Label("HEX"), self.hex))
 
         rows += [Divider(), Label("USED IN", height=THEME.text_height)]
+        usage_rows = []
         for k in range(len(pyxel.images)):
             link = Link(
                 f"IMAGE {k}",
@@ -206,20 +252,25 @@ class PaletteScreen(Screen):
                 lambda: sample.ART + self.color,
                 grow=1,
             )
-            rows.append(Row(link, Gap(4), bar, align="center"))
+            usage_rows.append(Row(link, Gap(4), bar, align="center"))
+        if len(usage_rows) > pyxel.NUM_IMAGES:
+            rows.append(
+                ScrollView(Column(*usage_rows), bars="v", framed=False, fit="x", grow=1)
+            )
+        else:
+            rows.extend(usage_rows)
 
         self.revert = Button("REVERT", hint="BACK TO THE COLOR THE FILE HAD")
         self.revert.bind(click=lambda _: self.set_rgb(self.originals[self.color]))
         copy = icon_button("copy", "COPY THE COLOR")
-        paste = icon_button("paste", "PASTE THE COLOR")
-        for button in (copy, paste):
-            button.bind(click=lambda b: self.not_in_mock(b.hint.split(" ")[0]))
+        self.paste = icon_button("paste", "PASTE THE COLOR", enabled=False)
+        copy.bind(click=lambda _: self.copy())
+        self.paste.bind(click=lambda _: self.set_rgb(self._clipboard))
 
         return Panel(
             f"COLOR {self.color}",
             Column(*rows, align="stretch"),
-            footer=[copy, paste, Gap(), self.revert],
-            foldable=True,
+            footer=[copy, self.paste, Gap(), self.revert],
             grow=1,
         )
 
@@ -230,26 +281,32 @@ class PaletteScreen(Screen):
     def counts(self):
         if self.color not in self.usage:
             self.usage[self.color] = [
-                sum(
-                    1
-                    for y in range(img.height)
-                    for x in range(img.width)
-                    if img.pget(x, y) == self.color
-                )
-                for img in pyxel.images
+                bytes(img.data_ptr()).count(self.color) for img in pyxel.images
             ]
         return self.usage[self.color]
 
     def rgb(self):
-        return pyxel.colors[sample.ART + self.color]
+        return self.colors[self.color]
+
+    def preview_rgb(self, field, value):
+        field.value = value
+        self.show_preview()
+
+    def show_preview(self):
+        r, g, b = (slider.value for _, slider in self.fields.values())
+        rgb = (r << 16) | (g << 8) | b
+        self.hex.value = rgb
+        if not self._before:
+            pyxel.colors[sample.ART + self.color] = rgb
 
     def show_rgb(self):
         rgb = self.rgb()
         for k, name in enumerate("RGB"):
             value = (rgb >> (16 - 8 * k)) & 255
             field, slider = self.fields[name]
-            field.value = slider.value = value
-        self.hex.value = rgb
+            if not slider.dragging:
+                field.value = slider.value = value
+        self.show_preview()
         self.revert.enabled = rgb != self.originals[self.color]
 
     # Event handlers

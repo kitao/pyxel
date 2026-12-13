@@ -24,7 +24,6 @@ from .controls import (
     NumberField,
     Slider,
     TextField,
-    TextToggle,
     ToggleButton,
 )
 from .events import Event, Pointer, raw_event
@@ -67,7 +66,6 @@ __all__ = [
     "Sprite",
     "TabBar",
     "TextField",
-    "TextToggle",
     "Theme",
     "ToggleButton",
     "ToolGroup",

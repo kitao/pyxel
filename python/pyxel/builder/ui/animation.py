@@ -42,12 +42,11 @@ class Animation(EventDispatcher):
             starts[name] = start
 
         state = widget.root._state()
-        state.animations = [
-            run
-            for run in state.animations
-            if run.widget is not widget
-            or not set(run.animation.values) & set(self.values)
-        ]
+        for run in state.animations:
+            if run.widget is widget:
+                for name in self.values:
+                    run.starts.pop(name, None)
+        state.animations[:] = [run for run in state.animations if run.starts]
         state.animations.append(_Run(widget, self, starts))
         return self
 
@@ -124,8 +123,10 @@ def advance(state):
         animation = run.animation
         t = 1 if animation.duration == 0 else min(1, run.elapsed / animation.duration)
         eased = _TRANSITIONS[animation.transition](t)
-        for name, end in animation.values.items():
-            start = run.starts[name]
+        for name in tuple(run.starts):
+            if name not in run.starts:
+                continue
+            start, end = run.starts[name], animation.values[name]
             value = start + (end - start) * eased
             setattr(run.widget, name, end if t >= 1 else value)
         if t >= 1:

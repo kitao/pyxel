@@ -6,8 +6,8 @@ TEXTS = {
     "ok": "OK",
     "cancel": "Cancel",
     "cancel_hint": "Close without changes",
-    "fold": "Fold",
-    "unfold": "Unfold",
+    "fold": "Hide {title}",
+    "unfold": "Show {title}",
     "scroll": "Drag, click the rail, or use the wheel",
     "step": "{direction} by 1 (Shift: 10), hold to repeat",
     "up": "Up",
@@ -44,6 +44,8 @@ class Theme:
     # Text
     char_width: int = 4
     text_height: int = 5
+    fallback_font: object = None
+    fallback_height: int = 11
 
     # Controls
     control_height: int = 15
@@ -85,7 +87,37 @@ class Theme:
         return self.texts[key].format(**values)
 
     def text_width(self, text):
+        if self.fallback_font and not text.isascii():
+            return self.fallback_font.text_width(text)
         return len(text) * self.char_width - 1 if text else 0
+
+    def line_height(self, text):
+        return (
+            self.fallback_height
+            if self.fallback_font and not text.isascii()
+            else self.text_height
+        )
+
+    def fit_text(self, text, width, *, middle=False, font=None):
+        measure = font.text_width if font else self.text_width
+        if measure(text) <= width:
+            return text
+        if width < measure("..."):
+            return ""
+
+        def shortened(count):
+            if middle:
+                return text[: (count + 1) // 2] + "..." + text[len(text) - count // 2 :]
+            return text[:count] + "..."
+
+        low, high = 0, len(text)
+        while low < high:
+            end = (low + high + 1) // 2
+            if measure(shortened(end)) <= width:
+                low = end
+            else:
+                high = end - 1
+        return shortened(low)
 
     # The gap after a widget of kind left before one of kind right
     def gap_between(self, left, right):

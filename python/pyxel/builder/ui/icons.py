@@ -1,20 +1,12 @@
 # Patterns the widgets draw, in the encoding of Painter.icon
-ICONS = {
-    "chev_up": [
-        "....#....",
-        "...#.#...",
-        "..#...#..",
-        ".#.....#.",
-        "#.......#",
-    ],
-    "chev_down": [
-        "#.......#",
-        ".#.....#.",
-        "..#...#..",
-        "...#.#...",
-        "....#....",
-    ],
-}
+_CHEVRON = [
+    "....#....",
+    "...#.#...",
+    "..#...#..",
+    ".#.....#.",
+    "#.......#",
+]
+ICONS = {"chev_up": _CHEVRON, "chev_down": _CHEVRON[::-1]}
 
 # 8x8 pointer shapes for pyxel.cursor in palette indices. Applications may add
 # their own under new names.

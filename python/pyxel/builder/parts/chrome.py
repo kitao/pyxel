@@ -1,6 +1,9 @@
 # The frame of the Builder window and small parts shared by its screens.
 
-from ..ui import Button, Chip, Gap, Row, SplitButton, TabBar, TextToggle, Widget
+import pyxel
+
+from .. import sample
+from ..ui import Button, Chip, Gap, Row, SplitButton, TabBar, Widget
 from .icons import ICONS
 
 TRANSPORT_HINTS = {
@@ -36,31 +39,45 @@ class TopBar(Widget):
         )
 
         self.tabs = self.add_child(TabBar(groups))
+        for tab in self.tabs.tabs:
+            tab.text = tab.tab_name.upper()
 
-        self.adv = TextToggle(
-            "ADV", hint="ADVANCED: PALETTE, TONE, AND CHANGES TO SIZES AND COUNTS"
-        )
-        self.back = Chip(icon=ICONS["back"], visible=False)
-        self.right = self.add_child(Row(self.adv, Gap(), self.back))
+        self.logo = pyxel.Image.from_image(str(sample.ASSETS / "pyxel_logo_38x16.png"))
+        self.back = self.add_child(Chip(icon=ICONS["back"], visible=False))
 
     def preferred_size(self):
         theme = self.theme
-        return self.width, 2 * theme.panel_gap + theme.control_height + 1
+        # Include the button shadow and reserve the logo's space even with Back.
+        content = max(theme.control_height + Button.outset[3], self.logo.height)
+        return self.width, 2 * theme.pad + content + 1
 
     def layout(self):
         theme = self.theme
         m = theme.panel_gap
-        for row in (self.left, self.tabs, self.right):
+        for row in (self.left, self.tabs, self.back):
             row.width, row.height = row.measure()
-            row.y = m
+            row.y = theme.pad
         self.left.x = m
         self.tabs.x = (self.width - self.tabs.width) // 2
-        self.right.x = self.width - m - self.right.width
+        self.back.x = self.width - m - self.back.width
 
     def on_draw(self, g):
         theme = self.theme
         g.rect(0, 0, self.width, self.height - 1, theme.face)
         g.hline(0, self.height - 1, self.width, theme.ink)
+        if not self.back.visible:
+            right = self.width - theme.panel_gap - self.logo.width
+            top = (self.height - 1 - self.logo.height) // 2
+            g.blt(
+                right,
+                top,
+                self.logo,
+                0,
+                0,
+                self.logo.width,
+                self.logo.height,
+                0,
+            )
 
 
 # The state of the screen at the left, the status text for the pointer at the
@@ -76,6 +93,10 @@ class StatusBar(Widget):
         super().__init__(**kw)
         self.screen_status = screen_status  # A function giving the left text
 
+    def preferred_size(self):
+        theme = self.theme
+        return self.width, 1 + 2 * theme.panel_gap + theme.text_height
+
     def on_draw(self, g):
         theme = self.theme
         g.hline(0, 0, self.width, theme.ink)
@@ -83,16 +104,14 @@ class StatusBar(Widget):
 
         m = theme.panel_gap
         y = 1 + (self.height - 1 - theme.text_height) // 2
-        left = self.screen_status()
-        g.text(m, y, left, theme.ink)
-
-        room = (
-            self.width - 2 * m - theme.text_width(left) - theme.group_gap + 1
-        ) // theme.char_width
+        width = self.width - 2 * m
         right = self.status_text()
-        if len(right) > room:
-            right = right[:room]
-            right = right[: right.rfind(" ")].rstrip() if " " in right else ""
+        reserve = (
+            min(theme.text_width(right) + theme.group_gap, width // 2) if right else 0
+        )
+        left = theme.fit_text(self.screen_status(), width - reserve)
+        g.text(m, y, left, theme.ink)
+        right = theme.fit_text(right, width - theme.text_width(left) - theme.group_gap)
         if right:
             g.text(self.width - m - theme.text_width(right), y, right, theme.secondary)
 
@@ -149,15 +168,29 @@ class Transport(Row):
         self.buttons["play"].latched = playing
         self.buttons["loop"].latched = looping
 
+    # The button a key stands for, as the hints announce, or None
+    def key_action(self, e, playing):
+        if e.control or e.alt:
+            return None
+        if e.key == pyxel.KEY_SPACE:
+            if playing:
+                return "stop"
+            return "playcur" if e.shift and "playcur" in self.buttons else "play"
+        return "loop" if e.key == pyxel.KEY_L else None
+
 
 def icon_button(name, hint, **kw):
     return Button(icon=ICONS[name], hint=hint, **kw)
 
 
-# Clipboard | transform | source: the same order on every 2D screen. Return
-# (items, widgets): the row's items, and the buttons by name. source is the
-# hint of the source button.
-def edit_actions(*, source=None):
+# The destination and up to three digits of its bank number
+def source_button(name, hint):
+    return Chip(name, icon=ICONS["source"], hint=hint, width=55)
+
+
+# Clipboard and transform buttons in the same order on both 2D screens.
+# Return the row's items and the buttons by name.
+def edit_actions():
     names = [
         ("copy", "COPY (CTRL+C)"),
         ("cut", "CUT (CTRL+X)"),
@@ -167,9 +200,6 @@ def edit_actions(*, source=None):
         ("flipv", "FLIP VERTICALLY (V)"),
         ("rotate", "ROTATE 90 (T)"),
     ]
-    if source:
-        names += [None, ("source", source)]
-
     widgets = {}
     items = []
     for entry in names:

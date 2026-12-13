@@ -62,9 +62,12 @@ class Painter:
         ox, oy = self.origin
         self.target.circb(x + ox, y + oy, r, col)
 
-    def text(self, x, y, s, col):
+    def text(self, x, y, s, col, font=None):
         ox, oy = self.origin
-        self.target.text(x + ox, y + oy, s, col)
+        if font is None and self.theme.fallback_font and not s.isascii():
+            font = self.theme.fallback_font
+            y -= (self.theme.fallback_height - self.theme.text_height) // 2
+        self.target.text(x + ox, y + oy, s, col, font)
 
     def blt(self, x, y, img, u, v, w, h, colkey=None, rotate=None, scale=None):
         ox, oy = self.origin
@@ -175,11 +178,13 @@ class Painter:
             self.hline(x + k, y + k, 5 - 2 * k, col)
 
     def dashed_rect(self, x, y, w, h, col1, col2, phase=0):
-        for i in range(w):
+        cx, cy, cw, ch = self.clip_rect
+        left, top = cx - self.origin[0] - x, cy - self.origin[1] - y
+        for i in range(max(0, left), min(w, left + cw)):
             col = col1 if (i + phase) // 2 % 2 == 0 else col2
             self.pset(x + i, y, col)
             self.pset(x + i, y + h - 1, col)
-        for j in range(h):
+        for j in range(max(0, top), min(h, top + ch)):
             col = col1 if (j + phase) // 2 % 2 == 0 else col2
             self.pset(x, y + j, col)
             self.pset(x + w - 1, y + j, col)

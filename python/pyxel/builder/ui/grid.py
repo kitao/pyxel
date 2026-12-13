@@ -5,7 +5,7 @@ import pyxel
 from .controls import ACTIVATE_KEYS, Button
 from .layout import Gap, Row
 from .properties import Property
-from .widget import Widget
+from .widget import DEFAULT_THEME, Widget
 
 
 class CellState(NamedTuple):
@@ -236,7 +236,7 @@ class ToolGroup(CellGrid):
         self.vertical = vertical
         names = [tool[0] for tool in self.tools]
         n = len(names)
-        size = 15  # The control height, as each cell holds one icon button
+        size = DEFAULT_THEME.control_height
 
         super().__init__(
             n,
@@ -267,7 +267,7 @@ class ToolGroup(CellGrid):
 
     def _paint_tool(self, g, index, x, y, w, h, state):
         theme = self.theme
-        size = theme.control_height
+        size = w if self.vertical else h
         if index:
             if self.vertical:
                 g.hline(1, y, self.width - 2, theme.muted)
@@ -309,7 +309,17 @@ class Tray(CellGrid):
 
     outset = (0, 0, 0, 0)
 
-    def __init__(self, n, cell, paint, *, count=None, mark=True, height=15, **kw):
+    def __init__(
+        self,
+        n,
+        cell,
+        paint,
+        *,
+        count=None,
+        mark=True,
+        height=DEFAULT_THEME.control_height,
+        **kw,
+    ):
         self.inner_paint, self.mark = paint, mark
         super().__init__(
             n if count is None else count,
@@ -323,6 +333,13 @@ class Tray(CellGrid):
 
     def preferred_size(self):
         return self.columns * self.cell_width + 1, self.cell_height
+
+    # An empty cell has a hint too, such as what will appear there
+    def hint_at(self, x, y):
+        column = x // self.cell_width
+        if self.cell_hint and self.contains(x, y) and column < self.columns:
+            return self.cell_hint(column)
+        return super().hint_at(x, y)
 
     def _paint_cell(self, g, index, x, y, w, h, state):
         theme = self.theme
@@ -344,6 +361,7 @@ class Tray(CellGrid):
 
 class TabButton(Button):
     # Variables:
+    #   text
     #   latched
     #
     # Events:
@@ -357,7 +375,9 @@ class TabButton(Button):
 
     def preferred_size(self):
         theme = self.theme
-        return theme.wide_width, theme.control_height
+        return (
+            theme.long_width if self.text else theme.wide_width
+        ), theme.control_height
 
 
 # Icon tabs in groups of (name, icon, hint); value is the chosen name.
