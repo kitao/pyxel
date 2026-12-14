@@ -1024,7 +1024,7 @@
       "fr": "Si votre application se trouve dans le dossier {0}, exécutez la commande suivante depuis le répertoire parent. Le fichier {1} y sera créé.",
       "it": "Se l'applicazione si trova nella cartella {0}, eseguire il comando seguente dalla directory che la contiene. Il file {1} verrà creato in quella directory.",
       "ja": "アプリケーションが {0} フォルダにある場合は、その親ディレクトリで次のコマンドを実行します。同じディレクトリに {1} が作成されます。",
-      "ko": "애플리케이션이 {0} 폴더에 있다면 그 상위 디렉터리에서 다음 명령을 실행하세요. 해당 디렉터리에 {1} 파일이 생성됩니다.",
+      "ko": "애플리케이션이 {0} 폴더에 있다면 그 상위 디렉터리에서 다음 명령어를 실행하세요. 해당 디렉터리에 {1} 파일이 생성됩니다.",
       "pt": "Se o aplicativo estiver na pasta {0}, execute o comando a seguir no diretório que contém essa pasta. O arquivo {1} será criado nesse diretório.",
       "ru": "Если приложение находится в папке {0}, выполните следующую команду из родительского каталога. В нём будет создан файл {1}.",
       "tr": "Uygulamanız {0} klasöründeyse aşağıdaki komutu bir üst dizinde çalıştırın. {1} dosyası bu dizinde oluşturulur.",
@@ -1212,6 +1212,20 @@
       "tr": "Pyxel Editor Kılavuzu",
       "uk": "Посібник Pyxel Editor"
     },
+    "doc_web_usage": {
+      "en": "How to Use Pyxel for Web",
+      "cn": "Web 版 Pyxel 的使用方法",
+      "de": "Pyxel für Web verwenden",
+      "es": "Cómo usar Pyxel para Web",
+      "fr": "Comment utiliser Pyxel pour le Web",
+      "it": "Come usare Pyxel per il Web",
+      "ja": "Web 版 Pyxel の使い方",
+      "ko": "웹 버전 Pyxel 사용법",
+      "pt": "Como usar o Pyxel para Web",
+      "ru": "Как использовать Pyxel для Web",
+      "tr": "Web için Pyxel Nasıl Kullanılır",
+      "uk": "Як використовувати Pyxel для Web"
+    },
     "doc_pyxres_format": {
       "en": "Pyxel Resource File Format",
       "cn": "Pyxel 资源文件格式",
@@ -1239,20 +1253,6 @@
       "ru": "Часто задаваемые вопросы",
       "tr": "Sıkça Sorulan Sorular",
       "uk": "Часті запитання"
-    },
-    "doc_web_usage": {
-      "en": "How to Use Pyxel for Web",
-      "cn": "Web 版 Pyxel 的使用方法",
-      "de": "Pyxel für Web verwenden",
-      "es": "Cómo usar Pyxel para Web",
-      "fr": "Comment utiliser Pyxel pour le Web",
-      "it": "Come usare Pyxel per il Web",
-      "ja": "Web 版 Pyxel の使い方",
-      "ko": "웹 버전 Pyxel 사용법",
-      "pt": "Como usar o Pyxel para Web",
-      "ru": "Как использовать Pyxel для Web",
-      "tr": "Web için Pyxel Nasıl Kullanılır",
-      "uk": "Як використовувати Pyxel для Web"
     },
     "tools_title": {
       "en": "Examples & Tools",
@@ -1366,20 +1366,6 @@
       "tr": "Discord Sunucusu (İngilizce)",
       "uk": "Сервер Discord (англійська)"
     },
-    "other_book": {
-      "en": "Official Guidebook (Japanese)",
-      "cn": "官方指南书 (日文)",
-      "de": "Offizielles Handbuch (Japanisch)",
-      "es": "Guía oficial (japonés)",
-      "fr": "Guide officiel (japonais)",
-      "it": "Guida ufficiale (giapponese)",
-      "ja": "書籍『ゲームで学ぶ Python！ Pyxel ではじめるレトロゲームプログラミング』",
-      "ko": "공식 가이드북 (일본어)",
-      "pt": "Guia oficial (japonês)",
-      "ru": "Официальное руководство (японский)",
-      "tr": "Resmi Kılavuz (Japonca)",
-      "uk": "Офіційний посібник (японською)"
-    },
     "other_discord_ja": {
       "en": "Discord Server (Japanese)",
       "cn": "Discord 服务器 (日文)",
@@ -1393,6 +1379,20 @@
       "ru": "Сервер Discord (японский)",
       "tr": "Discord Sunucusu (Japonca)",
       "uk": "Сервер Discord (японська)"
+    },
+    "other_book": {
+      "en": "Official Guidebook (Japanese)",
+      "cn": "官方指南书 (日文)",
+      "de": "Offizielles Handbuch (Japanisch)",
+      "es": "Guía oficial (japonés)",
+      "fr": "Guide officiel (japonais)",
+      "it": "Guida ufficiale (giapponese)",
+      "ja": "書籍『ゲームで学ぶ Python！ Pyxel ではじめるレトロゲームプログラミング』",
+      "ko": "공식 가이드북 (일본어)",
+      "pt": "Guia oficial (japonês)",
+      "ru": "Официальное руководство (японский)",
+      "tr": "Resmi Kılavuz (Japonca)",
+      "uk": "Офіційний посібник (японською)"
     },
     "contrib_title": {
       "en": "How to Contribute",
