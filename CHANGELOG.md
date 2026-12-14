@@ -2,9 +2,27 @@
 
 ## 3.0.7
 
+- Sped up blits that take Image or Tilemap objects
+- Fixed overflow in performance monitor averages
+- Fixed resource version checks when multiline text contains `format_version`
+- Fixed Cube poses when keyframes round to the same positive frame
+- Prevented PCM resampling from adding an extra sample
 - Reused chord data across voices when generating BGM
+- Sped up slice deletion in Pyxel sequences, including Music.seqs
 - Sped up edits as the undo history grows in Pyxel Editor
 - Fixed the sound editor highlighting the next note too early
+- Stopped packaging before ZIP metadata could be truncated
+- Made the CLI report unreadable app metadata and startup paths
+- Cleaned up temporary files even when app2exe fails
+- Removed duplicate error headings in Pyxel Web
+- Skipped duplicate writes when running or exporting Code Maker projects
+- Made Code Maker report interrupted saves
+- Sped up playback progress updates for long songs in MML Studio
+- Reduced work in the Perlin Noise and Synthesizer examples
+- Updated MML and Code Maker guides, example descriptions, and editor images
+- Updated Rust to nightly-2026-12-13, chrono to 0.4.46, and rand to 0.10.5
+- Updated indexmap to 2.15.0, serde to 1.0.230, and serde_json to 1.0.157
+- Updated sha2 to 0.11.3, sysinfo to 0.40.5, toml to 1.2.3, and zip to 9.9.0
 
 ## 3.0.6
 
