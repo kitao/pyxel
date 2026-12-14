@@ -560,7 +560,7 @@ raise AssertionError("reset() returned")
         ("8, 2**31", "width and height exceed platform window limits"),
     ],
 )
-def test_invalid_init_does_not_consume_singleton_or_change_cwd(args, message):
+def test_invalid_init_does_not_consume_singleton_or_change_cwd(args, message, tmp_path):
     code = f"""
 import os
 
@@ -578,10 +578,14 @@ assert pyxel.width == 0 and pyxel.height == 0
 
 pyxel.init(8, 8, headless=True)
 assert pyxel.width == 8 and pyxel.height == 8
+assert os.path.samefile(os.getcwd(), os.path.dirname(__file__))
 """
 
+    # A -c command would initialize in the original directory even if chdir ran early.
+    script = tmp_path / "init.py"
+    script.write_text(code, encoding="utf-8")
     result = subprocess.run(
-        [sys.executable, "-c", code],
+        [sys.executable, str(script)],
         capture_output=True,
         text=True,
         timeout=10,
