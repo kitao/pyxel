@@ -1,5 +1,11 @@
 # Change Log
 
+## 3.0.7
+
+- Reused chord data across voices when generating BGM
+- Sped up edits as the undo history grows in Pyxel Editor
+- Fixed the sound editor highlighting the next note too early
+
 ## 3.0.6
 
 - Made pyxel.flip() raise a recoverable RuntimeError on Pyxel Web
