@@ -10,7 +10,7 @@ def pixels(node):
     node.camera = camera
     target = Image(32, 32)
     node.draw(0, 0, 32, 32, target)
-    return [target.pget(x, y) for y in range(32) for x in range(32)]
+    return bytes(target.data_ptr())
 
 
 def test_opacity_default_and_clamping():
@@ -122,6 +122,7 @@ def test_instance_opacity_does_not_change_shared_mesh_or_sibling():
     a.opacity = 0
     faded = pixels(root)
     assert any(baseline[y * 32 + x] for y in range(32) for x in range(16))
+    assert any(baseline[y * 32 + x] for y in range(32) for x in range(16, 32))
     assert all(faded[y * 32 + x] == 0 for y in range(32) for x in range(16))
     assert [faded[y * 32 + x] for y in range(32) for x in range(16, 32)] == [
         baseline[y * 32 + x] for y in range(32) for x in range(16, 32)

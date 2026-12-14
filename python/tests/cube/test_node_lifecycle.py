@@ -85,6 +85,20 @@ def test_disabling_ancestor_stops_queued_descendants(phase):
     assert events == ["root"]
 
 
+def test_callback_can_move_subtree_under_disabled_parent(phase):
+    run, flag = phase
+    events = []
+    parent, root, child = [
+        HookNode(name, events) for name in ["parent", "root", "child"]
+    ]
+    setattr(parent, flag, False)
+    root.add_child(child)
+    root.action = lambda: parent.add_child(root)
+
+    run(root)
+    assert events == ["root"]
+
+
 def test_earlier_callback_can_enable_initially_disabled_branch(phase):
     run, flag = phase
     events = []

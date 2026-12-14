@@ -79,7 +79,7 @@ class TestAttributes:
 
 
 class TestColliderContactBasics:
-    def test_collider_constructable(self):
+    def test_collider_default_repr(self):
         c = Collider()
         assert repr(c) == "Collider(size=Vec3(0, 0, 0), radius=0, mass=1)"
 
@@ -659,7 +659,7 @@ class TestBoxSphereArguments:
             def on_draw(self):
                 self.sphere(Vec3.ZERO, 1, self.paint)
 
-        def covered_pixels(paint, eye, ortho_size):
+        def render(paint, eye, ortho_size):
             scene = Sphere(paint)
             scene.camera = Camera()
             scene.camera.clear_color = 0
@@ -667,13 +667,13 @@ class TestBoxSphereArguments:
             scene.camera.transform = Mat4.look_at(eye, Vec3.ZERO)
             target = Image(128, 128)
             scene.draw(0, 0, 128, 128, target)
-            return [target.pget(x, y) != 0 for y in range(128) for x in range(128)]
+            return bytes(target.data_ptr())
 
         for ortho_size in (None, 2.6):
             for eye in (Vec3(-4, 0.3, 0), Vec3(0, 0.3, 4), Vec3(-3, 2, -3)):
-                assert covered_pixels(texture, eye, ortho_size) == covered_pixels(
-                    8, eye, ortho_size
-                )
+                solid = render(8, eye, ortho_size)
+                assert 8 in solid
+                assert render(texture, eye, ortho_size) == solid
 
 
 class TestOnCollideSignature:

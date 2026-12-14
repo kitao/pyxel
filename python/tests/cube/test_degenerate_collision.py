@@ -5,6 +5,19 @@ import pytest
 from pyxel.cube import Collider, Mat4, Mesh, Node, Primitive, Vec3
 
 
+class ResolvingBody(Node):
+    def __init__(self):
+        super().__init__()
+        self.contacts = []
+
+    def on_collide(self, other, contact):
+        self.contacts.append(contact)
+        self.transform = (
+            Mat4.from_translation(contact.normal * contact.depth) * self.transform
+        )
+        self.collider.velocity += contact.delta_velocity
+
+
 def make_mesh_node(vertices, order, include_face=False):
     positions = [component for vertex in vertices for component in vertex]
     indices = list(order)
@@ -30,19 +43,7 @@ def make_mesh_node(vertices, order, include_face=False):
 def test_collapsed_triangle_contacts_have_finite_geometry(
     height, include_face, order, vertices
 ):
-    class Body(Node):
-        def __init__(self):
-            super().__init__()
-            self.contacts = []
-
-        def on_collide(self, other, contact):
-            self.contacts.append(contact)
-            self.transform = (
-                Mat4.from_translation(contact.normal * contact.depth) * self.transform
-            )
-            self.collider.velocity += contact.delta_velocity
-
-    root, body = Node(), Body()
+    root, body = Node(), ResolvingBody()
     floor = make_mesh_node(vertices, order, include_face)
     root.add_child(floor)
     root.add_child(body)
@@ -122,22 +123,10 @@ def test_collapsed_triangle_does_not_overlap_a_distant_sphere(order):
 def test_coincident_mesh_cores_separate_without_depth_amplification(
     scale, height, direction, order, middle
 ):
-    class Body(Node):
-        def __init__(self):
-            super().__init__()
-            self.contacts = []
-
-        def on_collide(self, other, contact):
-            self.contacts.append(contact)
-            self.transform = (
-                Mat4.from_translation(contact.normal * contact.depth) * self.transform
-            )
-            self.collider.velocity += contact.delta_velocity
-
     start = tuple(-100 * scale * value for value in direction)
     end = tuple(100 * scale * value for value in direction)
     floor = make_mesh_node([start, (start, (0, 0, 0))[middle], end], order)
-    root, body = Node(), Body()
+    root, body = Node(), ResolvingBody()
     root.add_child(floor)
     root.add_child(body)
     body.collider = Collider(
@@ -174,19 +163,7 @@ def test_coincident_mesh_cores_separate_without_depth_amplification(
 @pytest.mark.parametrize("body_height", [0, 2])
 @pytest.mark.parametrize("rotation", [Vec3.ZERO, Vec3(0, 0, 90), Vec3(30, 20, 10)])
 def test_coincident_analytic_capsules_have_valid_separation(body_height, rotation):
-    class Body(Node):
-        def __init__(self):
-            super().__init__()
-            self.contacts = []
-
-        def on_collide(self, other, contact):
-            self.contacts.append(contact)
-            self.transform = (
-                Mat4.from_translation(contact.normal * contact.depth) * self.transform
-            )
-            self.collider.velocity += contact.delta_velocity
-
-    root, fixed, body = Node(), Node(), Body()
+    root, fixed, body = Node(), Node(), ResolvingBody()
     root.add_child(fixed)
     root.add_child(body)
     fixed.transform = Mat4.from_euler(rotation)
