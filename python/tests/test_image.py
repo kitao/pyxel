@@ -335,6 +335,62 @@ class TestImageBlt:
         finally:
             pyxel.images[0] = original_bank
 
+    @pytest.mark.parametrize(
+        ("method", "rotate"),
+        [("blt", 27), ("bltm", 0), ("bltm", 27), ("blt3d", 0), ("bltm3d", 0)],
+    )
+    @pytest.mark.parametrize("alpha", [1.0, 0.5])
+    def test_clipped_self_blit_matches_full_draw(self, method, rotate, alpha):
+        src, full, clipped = [pyxel.Image(80, 40) for _ in range(3)]
+        pixels = [(x * 3 + y * 7) % 16 for y in range(40) for x in range(80)]
+        for image in (src, full, clipped):
+            image.data_ptr()[:] = pixels
+
+        # Cross a sampling block and retain the screen-space dither pattern.
+        clipped.clip(29, 7, 18, 21)
+        for dst, source in ((full, src), (clipped, clipped)):
+            dst.dither(alpha)
+            if method.startswith("bltm"):
+                source = pyxel.Tilemap(10, 5, source)
+                for y in range(5):
+                    for x in range(10):
+                        source.pset(x, y, (9 - x, 4 - y))
+            if method.endswith("3d"):
+                getattr(dst, method)(0, 0, 80, 40, source, (40, 20, 30), (0, 20, 0))
+            else:
+                getattr(dst, method)(0, 0, source, 0, 0, 80, 40, rotate=rotate)
+
+        expected = pixels.copy()
+        drawn = full.data_ptr()
+        for y in range(7, 28):
+            start = y * 80 + 29
+            expected[start : start + 18] = drawn[start : start + 18]
+        assert expected != pixels
+        assert list(clipped.data_ptr()) == expected
+
+    @pytest.mark.parametrize(
+        ("x", "y", "u", "v", "width"),
+        [
+            (0, 1, 0, 0, 8),
+            (0, 0, 0, 1, 8),
+            (2, 2, 1, 1, 5),
+            (1, 1, 2, 2, 5),
+            (2, 0, 0, 0, 6),
+        ],
+    )
+    def test_overlapping_copy_reads_original_pixels(self, x, y, u, v, width):
+        image = pyxel.Image(8, 6)
+        pixels = list(range(48))
+        image.data_ptr()[:] = pixels
+        image.blt(x, y, image, u, v, width, 4)
+
+        expected = pixels.copy()
+        for row in range(4):
+            src = (v + row) * 8 + u
+            dst = (y + row) * 8 + x
+            expected[dst : dst + width] = pixels[src : src + width]
+        assert list(image.data_ptr()) == expected
+
     def test_blt_preserves_uncopied_area(self):
         src = pyxel.Image(8, 8)
         src.cls(5)
