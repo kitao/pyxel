@@ -48,13 +48,19 @@ class TestResize:
         assert pyxel.pget(0, 0) == 0
 
     def test_resets_clip_rect(self):
+        pyxel.cls(0)
         pyxel.clip(10, 10, 20, 20)
+        pyxel.pset(0, 0, 7)
+        assert pyxel.screen.data_ptr()[0] == 0
         pyxel.resize(80, 60)
         pyxel.pset(0, 0, 7)
         assert pyxel.pget(0, 0) == 7
 
     def test_resets_camera(self):
+        pyxel.cls(0)
         pyxel.camera(50, 50)
+        pyxel.pset(0, 0, 7)
+        assert pyxel.pget(0, 0) == 0
         pyxel.resize(80, 60)
         pyxel.pset(0, 0, 7)
         assert pyxel.pget(0, 0) == 7

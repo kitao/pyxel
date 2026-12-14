@@ -28,6 +28,7 @@ class TestDrawingPrimitives:
         pyxel.rect(10, 10, 20, 20, 5)
         pyxel.fill(15, 15, 8)
         assert pyxel.pget(15, 15) == 8
+        assert bytes(pyxel.screen.data_ptr()).count(8) == 20 * 20
         assert pyxel.pget(0, 0) == 0
 
     def test_fill_bounded_by_different_color(self):
@@ -35,6 +36,8 @@ class TestDrawingPrimitives:
         pyxel.rectb(10, 10, 10, 10, 5)
         pyxel.fill(15, 15, 8)
         assert pyxel.pget(15, 15) == 8
+        assert bytes(pyxel.screen.data_ptr()).count(8) == 8 * 8
+        assert pyxel.pget(10, 10) == 5
         assert pyxel.pget(0, 0) == 0
 
 
@@ -42,6 +45,8 @@ class TestDrawingState:
     def test_clip_reset(self):
         pyxel.cls(0)
         pyxel.clip(10, 10, 5, 5)
+        pyxel.pset(0, 0, 7)
+        assert pyxel.screen.data_ptr()[0] == 0
         pyxel.clip()
         pyxel.pset(0, 0, 7)
         assert pyxel.pget(0, 0) == 7
@@ -49,6 +54,8 @@ class TestDrawingState:
     def test_camera_reset(self):
         pyxel.cls(0)
         pyxel.camera(10, 10)
+        pyxel.pset(5, 5, 7)
+        assert pyxel.pget(5, 5) == 0
         pyxel.camera()
         pyxel.pset(5, 5, 7)
         assert pyxel.pget(5, 5) == 7
@@ -56,6 +63,8 @@ class TestDrawingState:
     def test_pal_reset(self):
         pyxel.cls(0)
         pyxel.pal(7, 8)
+        pyxel.pset(0, 0, 7)
+        assert pyxel.pget(0, 0) == 8
         pyxel.pal()
         pyxel.pset(0, 0, 7)
         assert pyxel.pget(0, 0) == 7
