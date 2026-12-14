@@ -171,14 +171,14 @@ class WavetableEditor:
             self.target = None
 
         if self.target == "wave":
+            col = int(pyxel.clamp(col, 0, 31))
+            row = int(pyxel.clamp(row, 0, 15))
+            wave = pyxel.tones[self.tone].wavetable
             for x in range(min(self.last_col, col), max(self.last_col, col) + 1):
-                pyxel.tones[self.tone].wavetable[int(pyxel.clamp(x, 0, 31))] = int(
-                    pyxel.clamp(row, 0, 15)
-                )
+                wave[x] = row
+            self.last_col = col
         elif self.target == "gain":
             pyxel.tones[self.tone].gain = pyxel.clamp(row, 0, 15) / 15
-
-        self.last_col = col
 
     def draw(self):
         pyxel.text(self.x, self.y, f"TONE:{self.tone} {self.desc}", 12)
@@ -187,8 +187,7 @@ class WavetableEditor:
         pyxel.line(self.x + 1, self.y + 32, self.x + 161, self.y + 32, 15)
         pyxel.line(self.x + 81, self.y + 8, self.x + 81, self.y + 56, 15)
 
-        for i in range(32):
-            amp = pyxel.tones[self.tone].wavetable[i]
+        for i, amp in enumerate(pyxel.tones[self.tone].wavetable):
             for j in range(amp, 8) if amp < 8 else range(8, amp + 1):
                 self.draw_rect(self.x + i * 5 + 2, self.y + 54 - j * 3)
 

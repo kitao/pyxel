@@ -1244,6 +1244,16 @@ assert list(wave) == expected, list(wave)
 frame(5, 0, True)
 expected[5] = 0
 assert list(wave) == expected, list(wave)
+
+frame(-20, 18)
+expected[:6] = [15] * 6
+assert list(wave) == expected, list(wave)
+
+frame(40, -3)
+assert list(wave) == [0] * 32, list(wave)
+
+frame(29, 7)
+assert list(wave) == [0] * 29 + [7] * 3, list(wave)
 """
 
         result = subprocess.run(
