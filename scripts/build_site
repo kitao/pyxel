@@ -153,6 +153,9 @@ def build_site(output, runtime_tags=None, root=ROOT_DIR):
         replace_output(stage, output)
 
 
+# Output paths
+
+
 def is_within(path, directory):
     return any(same_path(parent, directory) for parent in (path, *path.parents))
 
@@ -176,6 +179,9 @@ def is_replaceable(directory):
         return False
     with headers.open("rb") as stream:
         return stream.readline().rstrip(b"\r\n") in {b"/pyxel*", b"/pyxel/*"}
+
+
+# Tracked sources
 
 
 def tracked_files(root, pathspec):
@@ -216,6 +222,9 @@ def git_environment(**overrides):
         for name, value in os.environ.items()
         if not name.upper().startswith("GIT_")
     } | overrides
+
+
+# Runtime versions
 
 
 def copy_runtimes(root, site, runtime_tags=None):
@@ -362,6 +371,9 @@ def copy_runtime(files, target, version=None):
         path.write_bytes(files[name])
 
 
+# Site assets
+
+
 def copy_page(source, target, version, current_version):
     target.parent.mkdir(parents=True, exist_ok=True)
     if source.suffix in {".html", ".js", ".json", ".css"}:
@@ -442,6 +454,9 @@ def rewrite_urls(text, version, html=False, current_version=None):
     ):
         text = text.replace(source, target)
     return text
+
+
+# Site verification
 
 
 def verify_links(stage):

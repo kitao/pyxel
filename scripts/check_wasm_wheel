@@ -101,6 +101,9 @@ def find_wheel_mismatches(wheel_path, pyproject_path, source_dir):
     return mismatches
 
 
+# Wheel selection
+
+
 def _project_name_and_version(pyproject_path):
     try:
         project = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))["project"]
@@ -130,6 +133,9 @@ def find_wheel(dist_dir, pyproject_path):
             f"expected WebAssembly wheel {expected_name}, found {actual_names}"
         )
     return wheel_paths[0]
+
+
+# Wheel contents
 
 
 def find_violations(wheel_path):
@@ -181,6 +187,9 @@ def find_release_violations(wheel_path, root):
                 if any(pattern in metadata for pattern in HOST_PATH_PATTERNS):
                     violations.append((name, "build-host path in the SBOM"))
     return violations
+
+
+# Package sources
 
 
 def extract_package_sources(root, revision, destination):
@@ -249,6 +258,9 @@ def find_source_mismatches(wheel_path, source_dir):
                 mismatches.append((archive_name, "not present in python/pyxel"))
 
     return mismatches
+
+
+# Package metadata
 
 
 def _project_metadata_contract(pyproject_path):

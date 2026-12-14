@@ -34,6 +34,9 @@ class ExampleTile:
     frame_start_ms: int = 0
 
 
+# Example animation
+
+
 def get_example_tiles(settings):
     gifs = []
     for example_id, start_frame in settings["EXAMPLE_IMAGES"]:
@@ -76,6 +79,9 @@ def advance_tile(tile, phase):
         tile.frame_start_ms += max(tile.gif.info.get("duration", 100), 10)
         tile.frame = (tile.frame + 1) % tile.gif.n_frames
         tile.gif.seek(tile.frame)
+
+
+# Letter highlights
 
 
 def get_letter_masks(still, settings):
