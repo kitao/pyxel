@@ -33,7 +33,7 @@ serde = { features = ["derive"], version = "1.0" }
 serde-xml-rs = "0.8"
 # all-codecs enables every format the Sound.pcm() loader can accept
 symphonia = { features = ["all-codecs"], version = "0.6" }
-toml = "1.0"
+toml = "1.2"
 # Pyxel resource archives need only the deflate codec.
 zip = { default-features = false, features = ["deflate"], version = "9.1" }
 
