@@ -41,14 +41,15 @@ def test_editor_manual_images_exist():
     local_image = r"(?<![\w/.-])images/[\w.-]+\.(?:png|gif)"
     images = set(re.findall(local_image, page))
     images.update(re.findall(local_image, json.dumps(data)))
-    for editor, index in re.findall(r'areaCrop\("(\w+)", (\d+)\)', page):
+    crops = re.findall(r'areaCrop\(\s*"(\w+)"\s*,\s*(\d+)\s*\)', page)
+    assert {editor for editor, _ in crops} == set(data["annotations"])
+    for editor, index in crops:
         images.add(
             f"images/{editor}_{data['annotations'][editor][int(index)]['id']}.png"
         )
     for group in ("menubar_buttons", "image_tools", "playback_buttons"):
         images.update(row["icon"] for row in data[group])
 
-    assert len(images) > 5
     assert [
         name
         for name in sorted(images)
