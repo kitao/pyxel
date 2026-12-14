@@ -13,13 +13,10 @@ class App:
     def draw(self):
         pyxel.cls(0)
 
+        time = pyxel.frame_count / 40
         for y in range(64):
             for x in range(64):
-                n = pyxel.noise(
-                    x / 10,
-                    y / 10,
-                    pyxel.frame_count / 40,
-                )
+                n = pyxel.noise(x / 10, y / 10, time)
 
                 col = 7 if n > 0.4 else 6 if n > 0 else 12 if n > -0.4 else 0
 
