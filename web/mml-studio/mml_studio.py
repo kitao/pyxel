@@ -9,8 +9,12 @@ class App:
         self.default_gain = pyxel.channels[0].gain
         self.loop_enabled = False
 
+        # Play reloads the score. Loop and mixer changes keep the same MML.
+        self.durations = []
         for i in range(pyxel.NUM_CHANNELS):
-            pyxel.sounds[i].mml(_get_js_var(f"js_ch{i + 1}_mml", ""))
+            sound = pyxel.sounds[i]
+            sound.mml(_get_js_var(f"js_ch{i + 1}_mml", ""))
+            self.durations.append(sound.total_sec())
 
         if _get_js_var("js_stop", False):
             window.js_stop = False
@@ -52,12 +56,11 @@ class App:
         pyxel.cls(1)
         pyxel.rectb(0, -1, pyxel.width, pyxel.height + 2, 5)
 
-        for i in range(pyxel.NUM_CHANNELS):
+        for i, total_sec in enumerate(self.durations):
             (_, play_sec) = pyxel.play_pos(i) or (None, None)
             if play_sec is None:
                 continue
 
-            total_sec = pyxel.sounds[i].total_sec()
             if total_sec is None:
                 # Show progress in a fixed window for open-ended playback.
                 play_sec = play_sec % 5
