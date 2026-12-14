@@ -2,16 +2,28 @@
 
 ## 3.0.7
 
-- Sped up blits that take Image or Tilemap objects
+- Sped up perspective drawing and blits with Image or Tilemap objects
+- Sped up clipped copies within an image or tilemap
+- Skipped missed frame deadlines without stepping through them one by one
+- Fixed frame updates, GIF timing, and editor clicks when the frame count wraps
 - Fixed overflow in performance monitor averages
+- Reported PNG and GIF write errors and kept unsaved screencasts for retry
 - Fixed resource version checks when multiline text contains `format_version`
+- Sped up Cube collision checks after edits to shared primitives
+- Improved angle and interpolation accuracy in Vec3 and Quat
+- Fixed precision loss in Mat4 determinants and inverses
 - Fixed Cube poses when keyframes round to the same positive frame
+- Sped up Cube scene export from deeply nested Blockbench groups
+- Fixed timing errors in very long MML ties and rests
 - Prevented PCM resampling from adding an extra sample
 - Reused chord data across voices when generating BGM
+- Reduced memory use when saving large sounds
 - Sped up slice deletion in Pyxel sequences, including Music.seqs
 - Sped up edits as the undo history grows in Pyxel Editor
 - Fixed the sound editor highlighting the next note too early
-- Stopped packaging before ZIP metadata could be truncated
+- Kept large sound numbers from overlapping in the music editor
+- Fixed case and Unicode normalization issues in packaged app startup paths
+- Stopped packaging if the startup script is excluded or metadata is too long
 - Made the CLI report unreadable app metadata and startup paths
 - Cleaned up temporary files even when app2exe fails
 - Removed duplicate error headings in Pyxel Web
@@ -19,10 +31,14 @@
 - Made Code Maker report interrupted saves
 - Sped up playback progress updates for long songs in MML Studio
 - Reduced work in the Perlin Noise and Synthesizer examples
-- Updated MML and Code Maker guides, example descriptions, and editor images
+- Clarified API, MML, and Code Maker guides, examples, and editor illustrations
 - Updated Rust to nightly-2026-12-13, chrono to 0.4.46, and rand to 0.10.5
 - Updated indexmap to 2.15.0, serde to 1.0.230, and serde_json to 1.0.157
 - Updated sha2 to 0.11.3, sysinfo to 0.40.5, toml to 1.2.3, and zip to 9.9.0
+- Raised the minimum Node.js version for web development to 22.19.0
+- Updated Ace to 1.45.2 and Tailwind CSS to 4.3.5
+- Updated Wrangler to 4.173.1 and Undici to 8.14.1
+- Updated Prettier to 3.10.2, Playwright to 1.66.0, and axe-core to 4.14.1
 
 ## 3.0.6
 
