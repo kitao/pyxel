@@ -117,6 +117,7 @@ class MusicField(Widget):
                 if is_selected
                 else MUSIC_FIELD_SOUND_NORMAL_COLOR
             )
-            pyxel.text(x, y, f"{snd:0>2}", col)
+            label = f"{snd:02}" if snd < 100 else "??"
+            pyxel.text(x, y, label, col)
 
         pyxel.clip()

@@ -298,6 +298,32 @@ assert pyxel.num_user_colors == 240
             pyxel.clip()
             pyxel.resize(*dimensions)
 
+    def test_music_field_keeps_sound_numbers_inside_their_cells(self, monkeypatch):
+        labels = []
+        monkeypatch.setattr(pyxel, "text", lambda x, y, s, col: labels.append((x, s)))
+        field = SimpleNamespace(
+            x=0,
+            y=0,
+            width=218,
+            height=21,
+            field_cursor=SimpleNamespace(x=0, y=0, width=1, is_selecting=False),
+            is_playing_var=False,
+            _ch=0,
+            draw_panel=lambda *args: None,
+            data=[0, 99, 100, 1000, 12],
+        )
+
+        MusicField._MusicField__on_draw(field)
+
+        assert labels[1:] == [
+            (22, "00"),
+            (34, "99"),
+            (46, "??"),
+            (58, "??"),
+            (70, "12"),
+        ]
+        assert field.data == [0, 99, 100, 1000, 12]
+
     def test_editor_uses_loaded_bank_counts(self, tmp_path):
         pyxel.save(str(tmp_path / "full.pyxres"))
         pyxel.save(
