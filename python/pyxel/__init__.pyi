@@ -518,7 +518,7 @@ class Image:
             col: Color
         """
     def line(self, x1: float, y1: float, x2: float, y2: float, col: int) -> None:
-        """Draw a line of color col from (x1, y1) to (x2, y2).
+        """Draw a line from (x1, y1) to (x2, y2) in color col.
 
         Args:
             x1: Start X coordinate
@@ -528,7 +528,7 @@ class Image:
             col: Color
         """
     def rect(self, x: float, y: float, w: float, h: float, col: int) -> None:
-        """Draw a filled rectangle of width w, height h, and color col at (x, y).
+        """Draw a filled rectangle of width w and height h at (x, y) in color col.
 
         Args:
             x: X coordinate
@@ -538,7 +538,7 @@ class Image:
             col: Color
         """
     def rectb(self, x: float, y: float, w: float, h: float, col: int) -> None:
-        """Draw the outline of a rectangle of width w, height h, and color col at (x, y).
+        """Draw the outline of a rectangle of width w and height h at (x, y) in color col.
 
         Args:
             x: X coordinate
@@ -548,7 +548,7 @@ class Image:
             col: Color
         """
     def circ(self, x: float, y: float, r: float, col: int) -> None:
-        """Draw a filled circle of radius r and color col at (x, y).
+        """Draw a filled circle of radius r at (x, y) in color col.
 
         Args:
             x: Center X coordinate
@@ -557,7 +557,7 @@ class Image:
             col: Color
         """
     def circb(self, x: float, y: float, r: float, col: int) -> None:
-        """Draw the outline of a circle of radius r and color col at (x, y).
+        """Draw the outline of a circle of radius r at (x, y) in color col.
 
         Args:
             x: Center X coordinate
@@ -566,7 +566,7 @@ class Image:
             col: Color
         """
     def elli(self, x: float, y: float, w: float, h: float, col: int) -> None:
-        """Draw a filled ellipse of width w, height h, and color col at (x, y).
+        """Draw a filled ellipse of width w and height h at (x, y) in color col.
 
         Args:
             x: X coordinate
@@ -576,7 +576,7 @@ class Image:
             col: Color
         """
     def ellib(self, x: float, y: float, w: float, h: float, col: int) -> None:
-        """Draw the outline of an ellipse of width w, height h, and color col at (x, y).
+        """Draw the outline of an ellipse of width w and height h at (x, y) in color col.
 
         Args:
             x: X coordinate
@@ -588,7 +588,7 @@ class Image:
     def tri(
         self, x1: float, y1: float, x2: float, y2: float, x3: float, y3: float, col: int
     ) -> None:
-        """Draw a filled triangle with vertices (x1, y1), (x2, y2), (x3, y3) and color col.
+        """Draw a filled triangle with vertices (x1, y1), (x2, y2), and (x3, y3) in color col.
 
         Args:
             x1: Vertex 1 X
@@ -602,7 +602,7 @@ class Image:
     def trib(
         self, x1: float, y1: float, x2: float, y2: float, x3: float, y3: float, col: int
     ) -> None:
-        """Draw the outline of a triangle with vertices (x1, y1), (x2, y2), (x3, y3) and color col.
+        """Draw the outline of a triangle with vertices (x1, y1), (x2, y2), and (x3, y3) in color col.
 
         Args:
             x1: Vertex 1 X
@@ -614,7 +614,7 @@ class Image:
             col: Color
         """
     def fill(self, x: float, y: float, col: int) -> None:
-        """Fill the area connected with the same color as (x, y) with color col.
+        """Starting at (x, y), fill connected pixels of the same color with color col.
 
         Args:
             x: X coordinate
@@ -841,7 +841,7 @@ class Tilemap:
     def line(
         self, x1: float, y1: float, x2: float, y2: float, tile: tuple[int, int]
     ) -> None:
-        """Draw a line of tile from (x1, y1) to (x2, y2).
+        """Draw a line from (x1, y1) to (x2, y2) using tile.
 
         Args:
             x1: Start X coordinate
@@ -853,7 +853,7 @@ class Tilemap:
     def rect(
         self, x: float, y: float, w: float, h: float, tile: tuple[int, int]
     ) -> None:
-        """Draw a filled rectangle of width w, height h, and tile at (x, y).
+        """Draw a filled rectangle of width w and height h at (x, y) using tile.
 
         Args:
             x: X coordinate
@@ -865,7 +865,7 @@ class Tilemap:
     def rectb(
         self, x: float, y: float, w: float, h: float, tile: tuple[int, int]
     ) -> None:
-        """Draw the outline of a rectangle of width w, height h, and tile at (x, y).
+        """Draw the outline of a rectangle of width w and height h at (x, y) using tile.
 
         Args:
             x: X coordinate
@@ -875,7 +875,7 @@ class Tilemap:
             tile: Tile (image_tx, image_ty)
         """
     def circ(self, x: float, y: float, r: float, tile: tuple[int, int]) -> None:
-        """Draw a filled circle of radius r and tile at (x, y).
+        """Draw a filled circle of radius r at (x, y) using tile.
 
         Args:
             x: Center X coordinate
@@ -884,7 +884,7 @@ class Tilemap:
             tile: Tile (image_tx, image_ty)
         """
     def circb(self, x: float, y: float, r: float, tile: tuple[int, int]) -> None:
-        """Draw the outline of a circle of radius r and tile at (x, y).
+        """Draw the outline of a circle of radius r at (x, y) using tile.
 
         Args:
             x: Center X coordinate
@@ -895,7 +895,7 @@ class Tilemap:
     def elli(
         self, x: float, y: float, w: float, h: float, tile: tuple[int, int]
     ) -> None:
-        """Draw a filled ellipse of width w, height h, and tile at (x, y).
+        """Draw a filled ellipse of width w and height h at (x, y) using tile.
 
         Args:
             x: X coordinate
@@ -907,7 +907,7 @@ class Tilemap:
     def ellib(
         self, x: float, y: float, w: float, h: float, tile: tuple[int, int]
     ) -> None:
-        """Draw the outline of an ellipse of width w, height h, and tile at (x, y).
+        """Draw the outline of an ellipse of width w and height h at (x, y) using tile.
 
         Args:
             x: X coordinate
@@ -926,7 +926,7 @@ class Tilemap:
         y3: float,
         tile: tuple[int, int],
     ) -> None:
-        """Draw a filled triangle with vertices (x1, y1), (x2, y2), (x3, y3) and tile.
+        """Draw a filled triangle with vertices (x1, y1), (x2, y2), and (x3, y3) using tile.
 
         Args:
             x1: Vertex 1 X
@@ -947,7 +947,7 @@ class Tilemap:
         y3: float,
         tile: tuple[int, int],
     ) -> None:
-        """Draw the outline of a triangle with vertices (x1, y1), (x2, y2), (x3, y3) and tile.
+        """Draw the outline of a triangle with vertices (x1, y1), (x2, y2), and (x3, y3) using tile.
 
         Args:
             x1: Vertex 1 X
@@ -959,7 +959,7 @@ class Tilemap:
             tile: Tile (image_tx, image_ty)
         """
     def fill(self, x: float, y: float, tile: tuple[int, int]) -> None:
-        """Fill the area connected with the same tile as (x, y) with tile.
+        """Starting at (x, y), fill connected tiles of the same value with tile.
 
         Args:
             x: X coordinate
@@ -1564,7 +1564,7 @@ def pset(x: float, y: float, col: int) -> None:
     """
 
 def line(x1: float, y1: float, x2: float, y2: float, col: int) -> None:
-    """Draw a line of color col from (x1, y1) to (x2, y2).
+    """Draw a line from (x1, y1) to (x2, y2) in color col.
 
     Args:
         x1: Start X coordinate
@@ -1575,7 +1575,7 @@ def line(x1: float, y1: float, x2: float, y2: float, col: int) -> None:
     """
 
 def rect(x: float, y: float, w: float, h: float, col: int) -> None:
-    """Draw a filled rectangle of width w, height h, and color col at (x, y).
+    """Draw a filled rectangle of width w and height h at (x, y) in color col.
 
     Args:
         x: X coordinate
@@ -1586,7 +1586,7 @@ def rect(x: float, y: float, w: float, h: float, col: int) -> None:
     """
 
 def rectb(x: float, y: float, w: float, h: float, col: int) -> None:
-    """Draw the outline of a rectangle of width w, height h, and color col at (x, y).
+    """Draw the outline of a rectangle of width w and height h at (x, y) in color col.
 
     Args:
         x: X coordinate
@@ -1597,7 +1597,7 @@ def rectb(x: float, y: float, w: float, h: float, col: int) -> None:
     """
 
 def circ(x: float, y: float, r: float, col: int) -> None:
-    """Draw a filled circle of radius r and color col at (x, y).
+    """Draw a filled circle of radius r at (x, y) in color col.
 
     Args:
         x: Center X coordinate
@@ -1607,7 +1607,7 @@ def circ(x: float, y: float, r: float, col: int) -> None:
     """
 
 def circb(x: float, y: float, r: float, col: int) -> None:
-    """Draw the outline of a circle of radius r and color col at (x, y).
+    """Draw the outline of a circle of radius r at (x, y) in color col.
 
     Args:
         x: Center X coordinate
@@ -1617,7 +1617,7 @@ def circb(x: float, y: float, r: float, col: int) -> None:
     """
 
 def elli(x: float, y: float, w: float, h: float, col: int) -> None:
-    """Draw a filled ellipse of width w, height h, and color col at (x, y).
+    """Draw a filled ellipse of width w and height h at (x, y) in color col.
 
     Args:
         x: X coordinate
@@ -1628,7 +1628,7 @@ def elli(x: float, y: float, w: float, h: float, col: int) -> None:
     """
 
 def ellib(x: float, y: float, w: float, h: float, col: int) -> None:
-    """Draw the outline of an ellipse of width w, height h, and color col at (x, y).
+    """Draw the outline of an ellipse of width w and height h at (x, y) in color col.
 
     Args:
         x: X coordinate
@@ -1647,7 +1647,7 @@ def tri(
     y3: float,
     col: int,
 ) -> None:
-    """Draw a filled triangle with vertices (x1, y1), (x2, y2), (x3, y3) and color col.
+    """Draw a filled triangle with vertices (x1, y1), (x2, y2), and (x3, y3) in color col.
 
     Args:
         x1: Vertex 1 X
@@ -1668,7 +1668,7 @@ def trib(
     y3: float,
     col: int,
 ) -> None:
-    """Draw the outline of a triangle with vertices (x1, y1), (x2, y2), (x3, y3) and color col.
+    """Draw the outline of a triangle with vertices (x1, y1), (x2, y2), and (x3, y3) in color col.
 
     Args:
         x1: Vertex 1 X
@@ -1681,7 +1681,7 @@ def trib(
     """
 
 def fill(x: float, y: float, col: int) -> None:
-    """Fill the area connected with the same color as (x, y) with color col.
+    """Starting at (x, y), fill connected pixels of the same color with color col.
 
     Args:
         x: X coordinate

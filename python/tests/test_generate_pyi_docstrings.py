@@ -1,4 +1,6 @@
+import ast
 import importlib.util
+import json
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
@@ -65,6 +67,31 @@ def test_class_fallback_adapts_destination_without_mutating_module(class_name):
                 {"name": "tile", "description": {"en": "Tile (image_tx, image_ty)"}}
             ],
         }
+
+
+def test_tilemap_drawing_descriptions_use_tiles_instead_of_pixels_and_colors():
+    generator = _load_generate_pyi_docstrings()
+    data = json.loads(generator.API_REF_JSON.read_bytes())
+    stub = generator._strip_docstrings(generator.PYI_PATH.read_text(encoding="utf-8"))
+    result = generator._add_docstrings(stub, generator._build_doc_map(data))
+
+    tilemap = next(
+        node
+        for node in ast.parse(result).body
+        if isinstance(node, ast.ClassDef) and node.name == "Tilemap"
+    )
+    docs = {
+        method.name: ast.get_docstring(method)
+        for method in tilemap.body
+        if isinstance(method, ast.FunctionDef)
+        and any(arg.arg == "tile" for arg in method.args.args)
+    }
+    assert docs
+    for name, doc in docs.items():
+        assert doc and "tile:" in doc, name
+        description = doc.splitlines()[0]
+        assert "tile" in description, name
+        assert "color" not in description and "pixel" not in description, name
 
 
 def test_docstring_links_preserve_label_and_url():

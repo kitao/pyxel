@@ -3529,7 +3529,7 @@
           "type": "function",
           "signature": "line(x1, y1, x2, y2, col)",
           "description": {
-            "en": "Draw a line of color col from (x1, y1) to (x2, y2).",
+            "en": "Draw a line from (x1, y1) to (x2, y2) in color col.",
             "cn": "绘制颜色 col 的直线，从 (x1, y1) 到 (x2, y2)。",
             "de": "Zeichnet eine Linie der Farbe col von (x1, y1) nach (x2, y2).",
             "es": "Dibuja una línea de color col de (x1, y1) a (x2, y2).",
@@ -3644,7 +3644,7 @@
           "type": "function",
           "signature": "rect(x, y, w, h, col)",
           "description": {
-            "en": "Draw a filled rectangle of width w, height h, and color col at (x, y).",
+            "en": "Draw a filled rectangle of width w and height h at (x, y) in color col.",
             "cn": "在 (x, y) 绘制宽 w、高 h、颜色 col 的填充矩形。",
             "de": "Zeichnet ein gefülltes Rechteck der Breite w, Höhe h und Farbe col bei (x, y).",
             "es": "Dibuja un rectángulo relleno de ancho w, alto h y color col en (x, y).",
@@ -3759,7 +3759,7 @@
           "type": "function",
           "signature": "rectb(x, y, w, h, col)",
           "description": {
-            "en": "Draw the outline of a rectangle of width w, height h, and color col at (x, y).",
+            "en": "Draw the outline of a rectangle of width w and height h at (x, y) in color col.",
             "cn": "在 (x, y) 绘制宽 w、高 h、颜色 col 的矩形轮廓。",
             "de": "Zeichnet den Umriss eines Rechtecks der Breite w, Höhe h und Farbe col bei (x, y).",
             "es": "Dibuja el contorno de un rectángulo de ancho w, alto h y color col en (x, y).",
@@ -3874,7 +3874,7 @@
           "type": "function",
           "signature": "circ(x, y, r, col)",
           "description": {
-            "en": "Draw a filled circle of radius r and color col at (x, y).",
+            "en": "Draw a filled circle of radius r at (x, y) in color col.",
             "cn": "在 (x, y) 绘制半径 r、颜色 col 的填充圆。",
             "de": "Zeichnet einen gefüllten Kreis mit Radius r und Farbe col bei (x, y).",
             "es": "Dibuja un círculo relleno de radio r y color col en (x, y).",
@@ -3971,7 +3971,7 @@
           "type": "function",
           "signature": "circb(x, y, r, col)",
           "description": {
-            "en": "Draw the outline of a circle of radius r and color col at (x, y).",
+            "en": "Draw the outline of a circle of radius r at (x, y) in color col.",
             "cn": "在 (x, y) 绘制半径 r、颜色 col 的圆的轮廓。",
             "de": "Zeichnet den Umriss eines Kreises mit Radius r und Farbe col bei (x, y).",
             "es": "Dibuja el contorno de un círculo de radio r y color col en (x, y).",
@@ -4068,7 +4068,7 @@
           "type": "function",
           "signature": "elli(x, y, w, h, col)",
           "description": {
-            "en": "Draw a filled ellipse of width w, height h, and color col at (x, y).",
+            "en": "Draw a filled ellipse of width w and height h at (x, y) in color col.",
             "cn": "在 (x, y) 绘制宽 w、高 h、颜色 col 的填充椭圆。",
             "de": "Zeichnet eine gefüllte Ellipse der Breite w, Höhe h und Farbe col bei (x, y).",
             "es": "Dibuja una elipse rellena de ancho w, alto h y color col en (x, y).",
@@ -4183,7 +4183,7 @@
           "type": "function",
           "signature": "ellib(x, y, w, h, col)",
           "description": {
-            "en": "Draw the outline of an ellipse of width w, height h, and color col at (x, y).",
+            "en": "Draw the outline of an ellipse of width w and height h at (x, y) in color col.",
             "cn": "在 (x, y) 绘制宽 w、高 h、颜色 col 的椭圆轮廓。",
             "de": "Zeichnet den Umriss einer Ellipse der Breite w, Höhe h und Farbe col bei (x, y).",
             "es": "Dibuja el contorno de una elipse de ancho w, alto h y color col en (x, y).",
@@ -4298,7 +4298,7 @@
           "type": "function",
           "signature": "tri(x1, y1, x2, y2, x3, y3, col)",
           "description": {
-            "en": "Draw a filled triangle with vertices (x1, y1), (x2, y2), (x3, y3) and color col.",
+            "en": "Draw a filled triangle with vertices (x1, y1), (x2, y2), and (x3, y3) in color col.",
             "cn": "绘制顶点为 (x1, y1)、(x2, y2)、(x3, y3)、颜色 col 的填充三角形。",
             "de": "Zeichnet ein gefülltes Dreieck mit den Eckpunkten (x1, y1), (x2, y2), (x3, y3) und Farbe col.",
             "es": "Dibuja un triángulo relleno con vértices (x1, y1), (x2, y2), (x3, y3) y color col.",
@@ -4449,7 +4449,7 @@
           "type": "function",
           "signature": "trib(x1, y1, x2, y2, x3, y3, col)",
           "description": {
-            "en": "Draw the outline of a triangle with vertices (x1, y1), (x2, y2), (x3, y3) and color col.",
+            "en": "Draw the outline of a triangle with vertices (x1, y1), (x2, y2), and (x3, y3) in color col.",
             "cn": "绘制顶点为 (x1, y1)、(x2, y2)、(x3, y3)、颜色 col 的三角形轮廓。",
             "de": "Zeichnet den Umriss eines Dreiecks mit den Eckpunkten (x1, y1), (x2, y2), (x3, y3) und Farbe col.",
             "es": "Dibuja el contorno de un triángulo con vértices (x1, y1), (x2, y2), (x3, y3) y color col.",
@@ -4600,7 +4600,7 @@
           "type": "function",
           "signature": "fill(x, y, col)",
           "description": {
-            "en": "Fill the area connected with the same color as (x, y) with color col.",
+            "en": "Starting at (x, y), fill connected pixels of the same color with color col.",
             "cn": "用颜色 col 填充与 (x, y) 相同颜色相连的区域。",
             "de": "Füllt den zusammenhängenden Bereich gleicher Farbe wie (x, y) mit Farbe col.",
             "es": "Rellena el área conectada del mismo color que (x, y) con el color col.",

@@ -85,10 +85,8 @@ def _adapt_for_tilemap(item):
     desc = desc.replace("full screen", "the full tilemap")
 
     # Map color terminology to tile terminology.
-    desc = desc.replace("a pixel of color col", "a tile")
-    desc = desc.replace("a pixel with the color col", "a tile")
-    desc = desc.replace("a string s in color col", "a string s with tile")
-    desc = desc.replace("the same color as", "the same tile as")
+    desc = desc.replace("in color col", "using tile")
+    desc = desc.replace("pixels of the same color", "tiles of the same value")
     desc = desc.replace("color col", "tile")
 
     item.setdefault("description", {})["en"] = desc

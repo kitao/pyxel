@@ -552,7 +552,7 @@ Draw a pixel of color col at (x, y).
 
 ### `line(x1, y1, x2, y2, col)` — function
 
-Draw a line of color col from (x1, y1) to (x2, y2).
+Draw a line from (x1, y1) to (x2, y2) in color col.
 
 **Parameters:**
 
@@ -564,7 +564,7 @@ Draw a line of color col from (x1, y1) to (x2, y2).
 
 ### `rect(x, y, w, h, col)` — function
 
-Draw a filled rectangle of width w, height h, and color col at (x, y).
+Draw a filled rectangle of width w and height h at (x, y) in color col.
 
 **Parameters:**
 
@@ -576,7 +576,7 @@ Draw a filled rectangle of width w, height h, and color col at (x, y).
 
 ### `rectb(x, y, w, h, col)` — function
 
-Draw the outline of a rectangle of width w, height h, and color col at (x, y).
+Draw the outline of a rectangle of width w and height h at (x, y) in color col.
 
 **Parameters:**
 
@@ -588,7 +588,7 @@ Draw the outline of a rectangle of width w, height h, and color col at (x, y).
 
 ### `circ(x, y, r, col)` — function
 
-Draw a filled circle of radius r and color col at (x, y).
+Draw a filled circle of radius r at (x, y) in color col.
 
 **Parameters:**
 
@@ -599,7 +599,7 @@ Draw a filled circle of radius r and color col at (x, y).
 
 ### `circb(x, y, r, col)` — function
 
-Draw the outline of a circle of radius r and color col at (x, y).
+Draw the outline of a circle of radius r at (x, y) in color col.
 
 **Parameters:**
 
@@ -610,7 +610,7 @@ Draw the outline of a circle of radius r and color col at (x, y).
 
 ### `elli(x, y, w, h, col)` — function
 
-Draw a filled ellipse of width w, height h, and color col at (x, y).
+Draw a filled ellipse of width w and height h at (x, y) in color col.
 
 **Parameters:**
 
@@ -622,7 +622,7 @@ Draw a filled ellipse of width w, height h, and color col at (x, y).
 
 ### `ellib(x, y, w, h, col)` — function
 
-Draw the outline of an ellipse of width w, height h, and color col at (x, y).
+Draw the outline of an ellipse of width w and height h at (x, y) in color col.
 
 **Parameters:**
 
@@ -634,7 +634,7 @@ Draw the outline of an ellipse of width w, height h, and color col at (x, y).
 
 ### `tri(x1, y1, x2, y2, x3, y3, col)` — function
 
-Draw a filled triangle with vertices (x1, y1), (x2, y2), (x3, y3) and color col.
+Draw a filled triangle with vertices (x1, y1), (x2, y2), and (x3, y3) in color col.
 
 **Parameters:**
 
@@ -648,7 +648,7 @@ Draw a filled triangle with vertices (x1, y1), (x2, y2), (x3, y3) and color col.
 
 ### `trib(x1, y1, x2, y2, x3, y3, col)` — function
 
-Draw the outline of a triangle with vertices (x1, y1), (x2, y2), (x3, y3) and color col.
+Draw the outline of a triangle with vertices (x1, y1), (x2, y2), and (x3, y3) in color col.
 
 **Parameters:**
 
@@ -662,7 +662,7 @@ Draw the outline of a triangle with vertices (x1, y1), (x2, y2), (x3, y3) and co
 
 ### `fill(x, y, col)` — function
 
-Fill the area connected with the same color as (x, y) with color col.
+Starting at (x, y), fill connected pixels of the same color with color col.
 
 **Parameters:**
 

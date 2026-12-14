@@ -76,10 +76,11 @@ def test_reference_signatures_are_callable_stub_signatures(reference_path, stub_
                 owner, _, members = name.partition(".")
                 for member in members.strip("{}").split(","):
                     member = member.strip()
-                    if (
-                        member not in stub_signatures
-                        or f"{owner}.{member}" not in stub_signatures
-                    ):
+                    expected = stub_signatures.get(member, set())
+                    if owner == "Tilemap":
+                        expected = {tilemap_parameters(params) for params in expected}
+                    actual = stub_signatures.get(f"{owner}.{member}", set())
+                    if not expected or not expected.issubset(actual):
                         mismatches.append(f"{owner}.{member}")
                 continue
             if "." not in name and class_name is not None:
@@ -120,6 +121,11 @@ def load_stub_signatures(path):
     return signatures
 
 
+def tilemap_parameters(parameters):
+    names = {"col": "tile", "img": "tm", "colkey": "tilekey"}
+    return re.sub(r"\b(col|img|colkey)\b", lambda m: names[m[0]], parameters)
+
+
 def format_parameters(arguments):
     positional = arguments.posonlyargs + arguments.args
     defaults = [None] * (len(positional) - len(arguments.defaults)) + arguments.defaults
@@ -154,7 +160,12 @@ def is_callable_as(parameters, overload, owner):
     expected = split_parameters(parameters)
     actual = split_parameters(overload)
     if expected and expected[-1] == "...":
-        return any(part.startswith("*") and part != "*" for part in actual)
+        # Numbered examples stand for any number of positional arguments,
+        # including none. No other parameter can be required.
+        has_varargs = any(re.fullmatch(r"\*\w+", part) for part in actual)
+        return has_varargs and all(
+            part.startswith("*") or "=" in part for part in actual
+        )
     if len(expected) > len(actual):
         return False
 
