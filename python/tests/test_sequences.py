@@ -183,11 +183,14 @@ class TestSeqDelitem:
     def test_sounds_delete_appended_item(self):
         original = list(pyxel.sounds)
         try:
-            pyxel.sounds.append(pyxel.Sound())
+            sound = pyxel.Sound()
+            sound.speed = 19 if original[-1].speed != 19 else 23
+            pyxel.sounds.append(sound)
             assert len(pyxel.sounds) == len(original) + 1
 
             del pyxel.sounds[-1]
             assert len(pyxel.sounds) == len(original)
+            assert pyxel.sounds[-1].speed == original[-1].speed
         finally:
             pyxel.sounds[:] = original
 
@@ -201,26 +204,21 @@ class TestSeqAppendPop:
         with raises_exact(IndexError, "pop index out of range"):
             sequence.pop(1)
 
-    @pytest.mark.parametrize(
-        ("bank_name", "item_type", "args"),
-        [
-            ("sounds", pyxel.Sound, ()),
-            ("musics", pyxel.Music, ()),
-            ("images", pyxel.Image, (32, 32)),
-            ("tilemaps", pyxel.Tilemap, (8, 8, 0)),
-        ],
-    )
-    def test_append_and_pop(self, bank_name, item_type, args):
-        sequence = getattr(pyxel, bank_name)
+    @pytest.mark.parametrize("bank_name", ["sounds", "musics", "images", "tilemaps"])
+    def test_append_and_pop(self, bank_name):
+        sequence, replacements = make_sequence_case(bank_name)
         original = list(sequence)
-        item = item_type(*args)
+        item = replacements[0]
         try:
             sequence.append(item)
             assert len(sequence) == len(original) + 1
 
             popped = sequence.pop()
             assert len(sequence) == len(original)
-            assert isinstance(popped, item_type)
+            assert isinstance(popped, type(item))
+            assert sequence_snapshot(bank_name, [popped]) == sequence_snapshot(
+                bank_name, [item]
+            )
         finally:
             sequence[:] = original
 
@@ -340,9 +338,11 @@ class TestSeqExtendClear:
     def test_sounds_extend(self):
         original = list(pyxel.sounds)
         new_sounds = [pyxel.Sound(), pyxel.Sound()]
+        new_sounds[0].speed, new_sounds[1].speed = 19, 23
         try:
             pyxel.sounds.extend(new_sounds)
             assert len(pyxel.sounds) == len(original) + 2
+            assert [sound.speed for sound in pyxel.sounds[-2:]] == [19, 23]
         finally:
             pyxel.sounds[:] = original
 
@@ -389,8 +389,11 @@ class TestSeqInsert:
     def test_insert_sounds(self):
         original = list(pyxel.sounds)
         snd = pyxel.Sound()
+        snd.speed = 19 if original[0].speed != 19 else 23
         try:
             pyxel.sounds.insert(0, snd)
+            assert pyxel.sounds[0].speed == snd.speed
+            assert pyxel.sounds[1].speed == original[0].speed
             assert len(pyxel.sounds) == len(original) + 1
         finally:
             pyxel.sounds[:] = original
@@ -448,15 +451,18 @@ class TestSeqIadd:
     def test_iadd_sounds(self):
         original = list(pyxel.sounds)
         try:
-            pyxel.sounds += [pyxel.Sound(), pyxel.Sound()]
+            first, second = pyxel.Sound(), pyxel.Sound()
+            first.speed, second.speed = 19, 23
+            pyxel.sounds += [first, second]
             assert len(pyxel.sounds) == len(original) + 2
+            assert [sound.speed for sound in pyxel.sounds[-2:]] == [19, 23]
         finally:
             pyxel.sounds[:] = original
 
     def test_iadd_empty_list(self):
-        original_len = len(pyxel.colors)
+        original = list(pyxel.colors)
         pyxel.colors += []
-        assert len(pyxel.colors) == original_len
+        assert list(pyxel.colors) == original
 
 
 class TestSeqValueOps:
@@ -606,7 +612,7 @@ assert len(seq) == 0
 class TestDeprecatedSequenceMethods:
     @pytest.mark.parametrize("case", DEPRECATED_SEQUENCE_CASES)
     def test_from_list_replaces_values_and_warns(self, capfd, case):
-        sequence, replacements = make_deprecated_sequence_case(case)
+        sequence, replacements = make_sequence_case(case)
         wrapper_name = type(sequence).__name__
         original = list(sequence)
         try:
@@ -626,6 +632,7 @@ class TestDeprecatedSequenceMethods:
                 assert sequence_snapshot(case, sequence) == sequence_snapshot(
                     case, replacements
                 )
+            assert capfd.readouterr().out == ""
         finally:
             sequence[:] = original
 
@@ -658,7 +665,7 @@ class TestDeprecatedSequenceMethods:
 
     @pytest.mark.parametrize("case", DEPRECATED_SEQUENCE_CASES)
     def test_to_list_returns_values_and_warns(self, capfd, case):
-        sequence, _ = make_deprecated_sequence_case(case)
+        sequence, _ = make_sequence_case(case)
         wrapper_name = type(sequence).__name__
         result = sequence.to_list()  # type: ignore[attr-defined]
         assert isinstance(result, list)
@@ -669,7 +676,7 @@ class TestDeprecatedSequenceMethods:
         )
 
 
-def make_deprecated_sequence_case(case):
+def make_sequence_case(case):
     if case == "music-seq":
         music = pyxel.Music()
         music.set([1, 2])
@@ -721,7 +728,7 @@ def make_deprecated_sequence_case(case):
         music.set([3, 4])
         return pyxel.musics, [music]
 
-    raise AssertionError(f"unknown deprecated sequence case: {case}")
+    raise AssertionError(f"unknown sequence case: {case}")
 
 
 def sequence_snapshot(case, sequence):
