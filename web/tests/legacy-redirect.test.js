@@ -5,6 +5,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 
 const root = path.resolve(__dirname, "../..");
+const encodedSuffix = "?run=a%2Fb&lang=ja&ref=a%2Fb&x=1+2&x=%2523#%E6%97%A5";
 const pages = [
   "index.html",
   "api-reference/index.html",
@@ -40,11 +41,7 @@ test("old web navigation forwards to canonical paths without changing URL state"
     const source = fs
       .readFileSync(path.join(root, "web", page), "utf8")
       .match(/<script data-legacy-redirect>([\s\S]*?)<\/script>/)[1];
-    for (const suffix of [
-      "",
-      "?run=owner.repo.app#section",
-      "?run=a%2Fb&x=1+2&x=%2523#%E6%97%A5",
-    ]) {
+    for (const suffix of ["", "?run=owner.repo.app#section", encodedSuffix]) {
       for (const route of new Set([page, page.replace(/index.html$/, "")])) {
         const old = `https://kitao.github.io/pyxel/web/${route}${suffix}`;
         assert.deepEqual(evaluate(source, old), [
@@ -98,7 +95,7 @@ test("legacy wasm navigation redirects directly but retains local and iframe beh
         "utf8",
       )
       .match(/<script>([\s\S]*?)<\/script>/)[1];
-    const suffix = "?run=a%2Fb&x=1+2#%E6%97%A5";
+    const suffix = encodedSuffix;
     const old = `https://kitao.github.io/pyxel/wasm/${route}${suffix}`;
     assert.deepEqual(evaluate(source, old), [
       `https://kitao.dev/pyxel/${route}${suffix}`,

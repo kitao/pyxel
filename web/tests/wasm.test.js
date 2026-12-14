@@ -1370,41 +1370,6 @@ test("file hooks preserve stat's symlink option and result", () => {
   assert.equal(fs.stat("/tmp/link", true), result);
 });
 
-test("legacy page redirects preserve encoded queries and fragments", () => {
-  for (const route of [
-    "api-reference",
-    "api-reference/cube",
-    "code-maker",
-    "editor-manual",
-    "launcher",
-    "mml-studio",
-    "showcase",
-    "user-guide",
-    "user-guide/cube",
-  ]) {
-    const source = fs.readFileSync(
-      path.join(__dirname, "..", "..", "wasm", route, "index.html"),
-      "utf8",
-    );
-    const destinations = [];
-    vm.runInNewContext(source.match(/<script>([\s\S]*?)<\/script>/)[1], {
-      location: {
-        search: "?lang=ja&ref=a%2Fb",
-        hash: "#entry",
-        replace: (value) => destinations.push(value),
-      },
-    });
-    assert.deepEqual(
-      destinations.map(
-        (value) =>
-          new URL(value, `https://example.test/pyxel/wasm/${route}/`).href,
-      ),
-      [`https://example.test/pyxel/web/${route}/?lang=ja&ref=a%2Fb#entry`],
-      route,
-    );
-  }
-});
-
 test("MML URL codec roundtrips UTF-8 and dispatches legacy URL forms", async () => {
   const source = fs.readFileSync(
     path.join(__dirname, "..", "mml-studio", "index.html"),
