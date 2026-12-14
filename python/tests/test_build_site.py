@@ -304,10 +304,13 @@ def test_provisional_runtime_can_be_replaced_but_not_removed(builder, tmp_path):
     old.mkdir(parents=True)
     new.mkdir(parents=True)
     (old / "pyxel.js").write_text("provisional runtime")
-    (new / "pyxel.js").write_text("replacement runtime")
     (tmp_path / "old/_headers").write_text(
         "/pyxel/3.0.0/*\n  Access-Control-Allow-Origin: *\n"
     )
+    with pytest.raises(ValueError, match="3.0.0"):
+        builder.verify_releases(tmp_path / "new", tmp_path / "old", "3.0.0")
+
+    (new / "pyxel.js").write_text("replacement runtime")
     builder.verify_releases(tmp_path / "new", tmp_path / "old", "3.0.0")
 
     (tmp_path / "old/_headers").write_text(
