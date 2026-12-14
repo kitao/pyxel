@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import uuid
 import zipfile
 from collections.abc import Callable
@@ -178,14 +179,25 @@ def package_pyxel_app(app_dir: str, startup_script_file: str) -> None:
 
     app_path = Path(app_dir).resolve()
     startup_path = Path(startup_script_file).resolve()
-    startup_relative_path = startup_path.relative_to(app_path)
-    if any(
-        part.startswith(".") or part == "__pycache__"
-        for part in startup_relative_path.parts
-    ):
-        _exit_with_error("startup script is excluded from the Pyxel app")
+    pyxel_app_path = Path(app_path.name + pyxel.APP_FILE_EXTENSION).absolute()
+    files = []
+    startup_marker = None
+    for filename in _files_in_dir(app_path):
+        if filename.lower().endswith(_PACKAGE_SKIP_EXTENSIONS):
+            continue
+        path = Path(filename)
+        if path.suffix.lower() == pyxel.APP_FILE_EXTENSION and _same_file_entry(
+            path.parent.resolve() / path.name, pyxel_app_path
+        ):
+            continue
+        files.append(path)
+        if str(path) == str(startup_path) or (
+            startup_marker is None and _same_file_entry(path, startup_path)
+        ):
+            startup_marker = path.relative_to(app_path).as_posix()
 
-    startup_marker = startup_relative_path.as_posix()
+    if startup_marker is None:
+        _exit_with_error("startup script is excluded from the Pyxel app")
     if startup_marker != startup_marker.strip():
         _exit_with_error(
             "startup script path cannot be represented in a Pyxel app: "
@@ -199,7 +211,6 @@ def package_pyxel_app(app_dir: str, startup_script_file: str) -> None:
     if metadata_comment:
         print(metadata_comment)
 
-    pyxel_app_path = Path(app_path.name + pyxel.APP_FILE_EXTENSION).absolute()
     temp_app_path = pyxel_app_path.with_name(
         f".{pyxel_app_path.name}.{uuid.uuid4().hex}.tmp"
     )
@@ -218,14 +229,7 @@ def package_pyxel_app(app_dir: str, startup_script_file: str) -> None:
             zf.writestr(startup_arcname, startup_marker)
             print(f"added '{startup_arcname}'")
 
-            for file in _files_in_dir(app_path):
-                file_path = Path(file)
-                if (
-                    # Replacing an output symlink preserves the input it points to.
-                    file_path.parent.resolve() / file_path.name == pyxel_app_path
-                    or file.lower().endswith(_PACKAGE_SKIP_EXTENSIONS)
-                ):
-                    continue
+            for file_path in files:
                 arcname = file_path.relative_to(app_parent_dir).as_posix()
                 zf.write(file_path, arcname)
                 print(f"added '{arcname}'")
@@ -382,8 +386,32 @@ def _check_dir_exists(dirname):
 
 
 def _check_file_under_dir(filename, dirname):
-    if not Path(filename).resolve().is_relative_to(Path(dirname).resolve()):
+    if not any(parent.samefile(dirname) for parent in Path(filename).resolve().parents):
         _exit_with_error("specified file is not under the directory")
+
+
+def _same_file_entry(path, target):
+    if str(path) == str(target):
+        return True
+
+    # Filesystems can accept another case or Unicode spelling, but ZIP names are exact.
+    def normalized(name):
+        return unicodedata.normalize("NFC", str(name)).casefold()
+
+    if normalized(path) != normalized(target):
+        return False
+    try:
+        # Replacing an output symlink preserves the input it points to.
+        if not os.path.samestat(path.lstat(), target.lstat()):
+            return False
+
+        # Hard links can share an inode. Match the containing directory and
+        # the name listed there, allowing alternate spellings of that entry.
+        if not path.parent.samefile(target.parent):
+            return False
+        return path.name == target.name or target.name not in os.listdir(path.parent)
+    except FileNotFoundError:
+        return False
 
 
 def _resolve_pyxel_app_startup_path(

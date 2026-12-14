@@ -395,6 +395,22 @@ class TestPackage:
             assert zf.read("my_app/assets/my_app.pyxapp") == b"nested app"
             assert "my_app/my_app.pyxapp" not in zf.namelist()
 
+    def test_pyxapp_excludes_output_with_different_case(self, tmp_path, monkeypatch):
+        app_dir = _make_app(tmp_path)
+        monkeypatch.chdir(app_dir)
+        Path("MY_APP.pyxapp").write_bytes(b"previous")
+        output = Path("my_app.pyxapp")
+        same_output = output.is_file()
+        if not same_output:
+            output.hardlink_to("MY_APP.pyxapp")
+
+        pyxel.cli.package_pyxel_app(".", "main.py")
+        with zipfile.ZipFile(output) as zf:
+            if same_output:
+                assert "my_app/MY_APP.pyxapp" not in zf.namelist()
+            else:
+                assert zf.read("my_app/MY_APP.pyxapp") == b"previous"
+
     @pytest.mark.skipif(sys.platform == "win32", reason="symlink may require elevation")
     def test_pyxapp_keeps_input_target_of_existing_output_symlink(
         self, tmp_path, monkeypatch
@@ -525,6 +541,64 @@ class TestPackage:
             pointer = zf.read(f"my_app/{pyxel.APP_STARTUP_SCRIPT_FILE}").decode("utf-8")
         assert pointer == "src/main.py"
 
+    @pytest.mark.parametrize(
+        ("directory", "script"),
+        [
+            ("my_app", "my_app/CAFÉ.py"),
+            ("my_app", "my_app/cafe\u0301.py"),
+            ("my_app", "MY_APP/café.py"),
+            ("MY_APP", "my_app/café.py"),
+        ],
+    )
+    def test_startup_marker_matches_archived_name(
+        self, directory, script, tmp_path, monkeypatch
+    ):
+        app_dir = tmp_path / "my_app"
+        app_dir.mkdir()
+        (app_dir / "café.py").write_bytes(b"pass\n")
+        monkeypatch.chdir(tmp_path)
+        if not Path(directory).is_dir() or not Path(script).is_file():
+            pytest.skip("filesystem distinguishes these spellings")
+
+        pyxel.cli.package_pyxel_app(directory, script)
+        with zipfile.ZipFile("my_app.pyxapp") as zf:
+            root = Path(directory).resolve().name
+            marker = zf.read(f"{root}/{pyxel.APP_STARTUP_SCRIPT_FILE}").decode()
+            assert zf.read(f"{root}/{marker}") == b"pass\n"
+
+    @pytest.mark.parametrize(
+        "link",
+        [
+            "hard",
+            pytest.param(
+                "symlink",
+                marks=pytest.mark.skipif(
+                    sys.platform == "win32", reason="symlink may require elevation"
+                ),
+            ),
+        ],
+    )
+    def test_startup_marker_keeps_the_selected_path(self, tmp_path, monkeypatch, link):
+        app_dir = tmp_path / "my_app"
+        (app_dir / "A").mkdir(parents=True)
+        if (app_dir / "a").exists():
+            pytest.skip("requires case-sensitive directory names")
+        script = app_dir / "A/main.py"
+        script.write_text("pass\n", encoding="utf-8")
+        if link == "hard":
+            (app_dir / "a").mkdir()
+            (app_dir / "a/main.py").hardlink_to(script)
+        else:
+            (app_dir / "a").symlink_to(app_dir / "A", target_is_directory=True)
+        monkeypatch.chdir(tmp_path)
+
+        pyxel.cli.package_pyxel_app("my_app", str(script))
+
+        with zipfile.ZipFile("my_app.pyxapp") as zf:
+            marker = zf.read(f"my_app/{pyxel.APP_STARTUP_SCRIPT_FILE}").decode("utf-8")
+            assert marker == "A/main.py"
+            assert zf.read("my_app/a/main.py") == script.read_bytes()
+
     def test_preserves_existing_startup_marker(self, tmp_path, monkeypatch):
         app_dir = _make_app(tmp_path)
         setting_file = app_dir / pyxel.APP_STARTUP_SCRIPT_FILE
@@ -578,6 +652,28 @@ class TestPackage:
             capsys.readouterr().out == "startup script is excluded from the Pyxel app\n"
         )
         assert not (tmp_path / "my_app.pyxapp").exists()
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="symlink may require elevation")
+    @pytest.mark.parametrize("target", ["program.GIF", "program.zip", "my_app.pyxapp"])
+    def test_rejects_excluded_startup_target(
+        self, target, capsys, tmp_path, monkeypatch
+    ):
+        app_dir = tmp_path / "my_app"
+        app_dir.mkdir()
+        monkeypatch.chdir(app_dir)
+        output = Path("my_app.pyxapp")
+        output.write_bytes(b"previous")
+        Path("main.py").symlink_to(target)
+        if target != output.name:
+            Path(target).write_text("pass\n", encoding="utf-8")
+
+        with pytest.raises(SystemExit) as exc_info:
+            pyxel.cli.package_pyxel_app(".", "main.py")
+        assert exc_info.value.code == 1
+        assert (
+            capsys.readouterr().out == "startup script is excluded from the Pyxel app\n"
+        )
+        assert output.read_bytes() == b"previous"
 
     @pytest.mark.skipif(os.name == "nt", reason="paths are not valid on Windows")
     @pytest.mark.parametrize(
