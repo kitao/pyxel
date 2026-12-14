@@ -1,4 +1,4 @@
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -51,7 +51,7 @@ pub struct Mesh {
     // Shares BVH invalidation; Aabb::from_mesh transforms its eight corners
     // instead of every vertex.
     pub local_aabb: RefCell<Option<Aabb>>,
-    collision_geometry_dirty: Arc<AtomicBool>,
+    collision_geometry_dirty: OnceCell<Arc<AtomicBool>>,
     collision_geometry_version: Cell<u64>,
 }
 
@@ -73,7 +73,7 @@ impl Mesh {
 
             bvh: RefCell::new(None),
             local_aabb: RefCell::new(None),
-            collision_geometry_dirty: Arc::new(AtomicBool::new(true)),
+            collision_geometry_dirty: OnceCell::new(),
             collision_geometry_version: Cell::new(0),
         })
     }
@@ -156,7 +156,15 @@ impl Mesh {
     }
 
     fn refresh_collision_geometry(&self) {
-        if !self.collision_geometry_dirty.load(Ordering::Relaxed) {
+        // Subscribe once per set of primitives. Vertex edits only invalidate the caches.
+        let dirty = self.collision_geometry_dirty.get_or_init(|| {
+            let dirty = Arc::new(AtomicBool::new(true));
+            for primitive in self.primitives.iter().flatten() {
+                rc_mut!(primitive).register_collision_dependent(&dirty);
+            }
+            dirty
+        });
+        if !dirty.load(Ordering::Relaxed) {
             return;
         }
         *self.bvh.borrow_mut() = None;
@@ -164,15 +172,18 @@ impl Mesh {
         // Keep dependent sleep caches invalid after the dirty flag is consumed.
         self.collision_geometry_version
             .set(self.collision_geometry_version.get().wrapping_add(1));
-        for primitive in self.primitives.iter().flatten() {
-            rc_mut!(primitive).register_collision_dependent(&self.collision_geometry_dirty);
-        }
-        self.collision_geometry_dirty
-            .store(false, Ordering::Relaxed);
+        dirty.store(false, Ordering::Relaxed);
     }
 
     pub fn reset_collision_geometry_tracking(&mut self) {
-        self.collision_geometry_dirty = Arc::new(AtomicBool::new(true));
+        self.collision_geometry_dirty.take();
+        self.mark_collision_geometry_changed();
+    }
+
+    pub fn mark_collision_geometry_changed(&mut self) {
+        if let Some(dirty) = self.collision_geometry_dirty.get() {
+            dirty.store(true, Ordering::Relaxed);
+        }
         *self.bvh.get_mut() = None;
         *self.local_aabb.get_mut() = None;
     }
@@ -643,6 +654,8 @@ mod tests {
             }
             primitive.mark_collision_geometry_changed();
         }
+        // Rebuilding must only read geometry, even after an edit.
+        let _primitive = rc_ref!(&prim);
         assert_eq!(m.local_aabb().min.x, 99.0);
         let moved_x = m.with_collision_bvh(|bvh| bvh.positions[0].x);
         assert_eq!(moved_x, 99.0);

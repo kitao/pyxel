@@ -106,7 +106,7 @@ impl Mesh {
             mesh.transforms = previous;
             return Err(PyValueError::new_err(error));
         }
-        mesh.reset_collision_geometry_tracking();
+        mesh.mark_collision_geometry_changed();
         Ok(())
     }
 
@@ -123,7 +123,7 @@ impl Mesh {
             mesh.parents = previous;
             return Err(PyValueError::new_err(error));
         }
-        mesh.reset_collision_geometry_tracking();
+        mesh.mark_collision_geometry_changed();
         Ok(())
     }
 
