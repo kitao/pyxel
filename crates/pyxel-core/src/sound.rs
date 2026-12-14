@@ -242,13 +242,13 @@ impl Sound {
 
     #[cfg(pyxel_core)]
     pub fn save(
-        &self,
+        self,
         filename: &str,
         duration_sec: f32,
         use_ffmpeg: Option<bool>,
     ) -> Result<(), String> {
         let num_samples = Audio::duration_samples(duration_sec)?;
-        let render_sound = new_audio_type!(self.clone());
+        let render_sound = new_audio_type!(self);
         let render_channel = Channel::new();
         audio_mut!(render_channel).play(vec![render_sound], None, true, false)?;
 
