@@ -79,6 +79,7 @@ impl Channel {
                     validate_index!(i, all_sounds.len(), "snd", "sound", list);
                 }
                 let sounds = snd.iter().map(|&i| all_sounds[i as usize].clone()).collect();
+                drop(all_sounds);
                 let _lock = pyxel::AudioLock::lock();
                 self.inner_mut()
                     .play(sounds, sec, should_loop, resume)
