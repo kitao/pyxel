@@ -155,29 +155,8 @@ impl Quat {
             return Self::identity();
         }
         let dot = a.x * b.x + a.y * b.y + a.z * b.z;
-        let cos_theta = (dot / len_ab).clamp(-1.0, 1.0);
-        if cos_theta < -0.999_999 {
-            // Opposite vectors: pick any perpendicular axis and rotate 180°.
-            let a_len = (a.x * a.x + a.y * a.y + a.z * a.z).sqrt();
-            let axis = if a.x.abs() < 0.9 * a_len {
-                Vec3 {
-                    x: 1.0,
-                    y: 0.0,
-                    z: 0.0,
-                }
-            } else {
-                Vec3 {
-                    x: 0.0,
-                    y: 1.0,
-                    z: 0.0,
-                }
-            };
-
-            let perp_x = a.y * axis.z - a.z * axis.y;
-            let perp_y = a.z * axis.x - a.x * axis.z;
-            let perp_z = a.x * axis.y - a.y * axis.x;
-            let plen = (perp_x * perp_x + perp_y * perp_y + perp_z * perp_z).sqrt();
-            return Self::new(perp_x / plen, perp_y / plen, perp_z / plen, 0.0);
+        if dot < 0.0 {
+            return Self::from_two_vectors_wide(a, b);
         }
 
         // axis = cross(a, b), w = sqrt((|a|^2 * |b|^2)) + dot(a, b), then normalize
@@ -202,7 +181,10 @@ impl Quat {
             return Self::identity();
         }
         let dot = ax * bx + ay * by + az * bz;
-        if (dot / len_ab).clamp(-1.0, 1.0) < f64::from(-0.999_999_f32) {
+        let (x, y, z) = (ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
+        let cross_len_sq = x * x + y * y + z * z;
+        if dot < 0.0 && cross_len_sq == 0.0 {
+            // Only exactly opposite directions admit an arbitrary perpendicular axis.
             let (x, y, z) = if ax.abs() < f64::from(0.9_f32) * a_len {
                 (0.0, az, -ay)
             } else {
@@ -211,9 +193,14 @@ impl Quat {
             let len = (x * x + y * y + z * z).sqrt();
             return Self::new((x / len) as f32, (y / len) as f32, (z / len) as f32, 0.0);
         }
-        let (x, y, z) = (ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
-        let w = len_ab + dot;
-        let len = (x * x + y * y + z * z + w * w).sqrt();
+
+        // Rationalize |a||b| + dot to avoid cancellation near opposite directions.
+        let w = if dot < 0.0 {
+            cross_len_sq / (len_ab - dot)
+        } else {
+            len_ab + dot
+        };
+        let len = (cross_len_sq + w * w).sqrt();
         Self::new(
             (x / len) as f32,
             (y / len) as f32,
@@ -440,8 +427,26 @@ impl Quat {
     }
 
     pub fn angle_to(&self, other: &Self) -> f32 {
-        let dot = self.dot(other).abs().clamp(0.0, 1.0);
-        2.0 * dot.acos().to_degrees()
+        let dot = self.dot(other);
+        if dot.abs() <= 0.9995 {
+            return 2.0 * dot.abs().acos().to_degrees();
+        }
+
+        // Near equal rotations, the shorter chord retains angles lost to rounding in dot.
+        let a = self.normalize_value();
+        let b = other.normalize_value();
+        let sign = dot.signum();
+        let chord = Self {
+            x: a.x - sign * b.x,
+            y: a.y - sign * b.y,
+            z: a.z - sign * b.z,
+            w: a.w - sign * b.w,
+        };
+        let len_sq = chord.length_squared();
+        if let Some(len) = chord.wide_length(len_sq) {
+            return (4.0 * (0.5 * len).asin().to_degrees()) as f32;
+        }
+        4.0 * (0.5 * len_sq.sqrt()).asin().to_degrees()
     }
 
     // Conversions
@@ -502,15 +507,24 @@ impl Quat {
 
     pub fn to_axis_angle(&self) -> (RcVec3, f32) {
         let q = self.normalize_value();
-        let w = q.w.clamp(-1.0, 1.0);
-        let half = w.acos();
-        let sin_half = (1.0 - w * w).sqrt();
-        let axis = if sin_half < 1e-6 {
-            Vec3::new(1.0, 0.0, 0.0)
-        } else {
-            Vec3::new(q.x / sin_half, q.y / sin_half, q.z / sin_half)
+        // The vector part retains sin(angle / 2) even when w rounds to ±1.
+        let vector = Vec3 {
+            x: q.x,
+            y: q.y,
+            z: q.z,
         };
-        (axis, (2.0 * half).to_degrees())
+        let sin_half = vector.length_f64();
+        let axis = if sin_half == 0.0 {
+            Vec3::right()
+        } else {
+            Vec3::new(
+                (f64::from(q.x) / sin_half) as f32,
+                (f64::from(q.y) / sin_half) as f32,
+                (f64::from(q.z) / sin_half) as f32,
+            )
+        };
+        let angle = 2.0 * sin_half.atan2(f64::from(q.w)).to_degrees();
+        (axis, angle as f32)
     }
 
     // Interpolation

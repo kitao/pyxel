@@ -178,28 +178,15 @@ impl Vec3 {
     }
 
     pub fn angle_to(&self, other: &Self) -> f32 {
-        let self_len_sq = self.length_squared();
-        let other_len_sq = other.length_squared();
-        let len_product = self_len_sq.sqrt() * other_len_sq.sqrt();
-        if (!self_len_sq.is_normal() || !other_len_sq.is_normal() || !len_product.is_normal())
-            && self.is_finite()
-            && other.is_finite()
-        {
-            let len_product = self.length_f64() * other.length_f64();
-            if len_product == 0.0 {
-                return 0.0;
-            }
-            let dot = self.dot_f64(other);
-            return (dot / len_product).clamp(-1.0, 1.0).acos().to_degrees() as f32;
+        // The cross product retains small turns even when the cosine rounds to ±1.
+        // Both arguments to atan2 share the same scale, which can exceed f32.
+        let (x, y, z) = self.cross_f64(other);
+        let cross_len = (x * x + y * y + z * z).sqrt();
+        let dot = self.dot_f64(other);
+        if cross_len == 0.0 && dot == 0.0 {
+            return 0.0;
         }
-        if len_product == 0.0 {
-            0.0
-        } else {
-            (self.dot(other) / len_product)
-                .clamp(-1.0, 1.0)
-                .acos()
-                .to_degrees()
-        }
+        cross_len.atan2(dot).to_degrees() as f32
     }
 
     pub fn normalize(&self) -> RcVec3 {
@@ -298,58 +285,36 @@ impl Vec3 {
             return self.lerp(other, t);
         }
         let dot = (self.dot(other) / len_product).clamp(-1.0, 1.0);
+        if dot < 0.0 {
+            // A normalized tangent avoids subtracting large weights near opposite directions.
+            // Keep the cross products wide until the interpolation plane is resolved.
+            let (x, y, z) = self.cross_f64(other);
+            let cross_len = (x * x + y * y + z * z).sqrt();
+            let (ax, ay, az) = (f64::from(self.x), f64::from(self.y), f64::from(self.z));
+            let self_len = self.length_f64();
+            let (tx, ty, tz) = if cross_len > 0.0 {
+                (y * az - z * ay, z * ax - x * az, x * ay - y * ax)
+            } else if ax.abs() < 0.9 * self_len {
+                // Exactly opposite directions admit any perpendicular tangent.
+                (0.0, az, -ay)
+            } else {
+                (-az, 0.0, ax)
+            };
+
+            let theta = cross_len.atan2(self.dot_f64(other));
+            let (sin, cos) = (f64::from(t) * theta).sin_cos();
+            let scale = sin * self_len / (tx * tx + ty * ty + tz * tz).sqrt();
+            return Self::new(
+                (ax * cos + tx * scale) as f32,
+                (ay * cos + ty * scale) as f32,
+                (az * cos + tz * scale) as f32,
+            );
+        }
+
         let theta = dot.acos();
         if theta.abs() < 1e-6 {
             return self.lerp(other, t);
         }
-
-        if std::f32::consts::PI - theta < 1e-3 {
-            let cross = Self {
-                x: self.y * other.z - self.z * other.y,
-                y: self.z * other.x - self.x * other.z,
-                z: self.x * other.y - self.y * other.x,
-            };
-            let cross_len = cross.length();
-            let self_len = self.length();
-
-            let (tangent, theta) = if cross_len > 0.0 {
-                // Near-opposite vectors still define a unique interpolation plane.
-                (
-                    Self {
-                        x: cross.y * self.z - cross.z * self.y,
-                        y: cross.z * self.x - cross.x * self.z,
-                        z: cross.x * self.y - cross.y * self.x,
-                    },
-                    (cross_len / len_product).atan2(dot),
-                )
-            } else {
-                // Exactly opposite vectors admit any perpendicular direction.
-                let tangent = if self.x.abs() < 0.9 * self_len {
-                    Self {
-                        x: 0.0,
-                        y: self.z,
-                        z: -self.y,
-                    }
-                } else {
-                    Self {
-                        x: -self.z,
-                        y: 0.0,
-                        z: self.x,
-                    }
-                };
-                (tangent, theta)
-            };
-
-            let angle = t * theta;
-            let c = angle.cos();
-            let s = angle.sin() * self_len / tangent.length();
-            return Self::new(
-                self.x * c + tangent.x * s,
-                self.y * c + tangent.y * s,
-                self.z * c + tangent.z * s,
-            );
-        }
-
         let sin_theta = theta.sin();
         let a = ((1.0 - t) * theta).sin() / sin_theta;
         let b = (t * theta).sin() / sin_theta;

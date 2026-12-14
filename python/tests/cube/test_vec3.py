@@ -1,4 +1,4 @@
-from math import isclose, isfinite, isinf, sqrt
+from math import atan, degrees, isclose, isfinite, isinf, sqrt
 
 import pytest
 from _assertions import raises_exact  # type: ignore[reportMissingImports]
@@ -136,6 +136,16 @@ class TestMath:
     def test_angle_to_perpendicular(self):
         assert isclose(Vec3.RIGHT.angle_to(Vec3.UP), 90.0, abs_tol=1e-3)
 
+    def test_angle_to_near_parallel_vectors(self):
+        v = Vec3(1, 0.1, 0)
+        assert v.angle_to(v) == 0
+        assert v.angle_to(-v) == 180
+
+        target = Vec3(1, 1e-4, 0)
+        assert Vec3.RIGHT.angle_to(target) == pytest.approx(
+            degrees(atan(target.y)), rel=1e-6
+        )
+
     def test_angle_to_zero(self):
         assert Vec3.ZERO.angle_to(Vec3.UP) == 0.0
 
@@ -176,6 +186,14 @@ class TestTransform:
         v = Vec3.RIGHT.slerp(Vec3.UP, 0.5)
         s = sqrt(0.5)
         assert approx_v(v, Vec3(s, s, 0), tol=1e-3)
+
+    def test_slerp_midpoint_near_half_turn(self):
+        target = Vec3(-1, 0.0015, 0).normalize()
+        midpoint = Vec3.RIGHT.slerp(target, 0.5)
+        assert midpoint.length() == pytest.approx(1, abs=1e-6)
+        assert midpoint.angle_to(target) == pytest.approx(
+            Vec3.RIGHT.angle_to(target) / 2, abs=1e-5
+        )
 
     def test_slerp_antiparallel_stays_unit_length(self):
         # Antiparallel interpolation uses a deterministic perpendicular axis.
@@ -253,7 +271,7 @@ class TestNormRangeDependencies:
         assert tuple(vector.normalize()) == pytest.approx(expected, abs=1e-6)
         assert tuple(vector.clamp_length(1)) == pytest.approx(expected, abs=1e-6)
 
-    @pytest.mark.parametrize("epsilon", [1e-30, 1e-20])
+    @pytest.mark.parametrize("epsilon", [2**-128, 1e-30, 1e-20])
     def test_unit_slerp_retains_near_opposite_interpolation_plane(self, epsilon):
         target = Vec3(-1, epsilon, 0)
         assert target.length() == 1

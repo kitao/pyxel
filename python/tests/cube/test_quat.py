@@ -1,4 +1,4 @@
-from math import isclose, isfinite, sqrt
+from math import degrees, isclose, isfinite, sqrt
 
 import pytest
 from _assertions import raises_exact  # type: ignore[reportMissingImports]
@@ -166,6 +166,16 @@ class TestBinary:
     def test_angle_to_identity(self):
         assert Quat.IDENTITY.angle_to(Quat.IDENTITY) == 0.0
 
+    def test_angle_to_equivalent_rotations(self):
+        q = Quat.from_axis_angle(Vec3.UP, 90)
+        assert q.angle_to(q) == 0
+        assert q.angle_to(-q) == 0
+
+    def test_angle_to_small_rotation(self):
+        q = Quat.from_axis_angle(Vec3.UP, 0.01)
+        assert Quat.IDENTITY.angle_to(q) == pytest.approx(0.01, rel=1e-6)
+        assert q.angle_to(-Quat.IDENTITY) == pytest.approx(0.01, rel=1e-6)
+
 
 class TestConversions:
     def test_to_matrix_matches_rotation(self):
@@ -173,11 +183,22 @@ class TestConversions:
         m = q.to_matrix()
         assert approx_v(m * Vec3(1, 0, 0), q * Vec3(1, 0, 0))
 
-    def test_to_axis_angle(self):
-        q = Quat.from_axis_angle(Vec3.UP, 60)
+    @pytest.mark.parametrize("angle", [0.01, 0.05, 60, 359.99])
+    def test_to_axis_angle(self, angle):
+        q = Quat.from_axis_angle(Vec3.UP, angle)
         axis, deg = q.to_axis_angle()
-        assert isclose(deg, 60.0, abs_tol=1e-3)
+        assert deg == pytest.approx(angle, rel=1e-6)
         assert approx_v(axis, Vec3.UP)
+
+    def test_smallest_vector_components_retain_axis_and_angle(self):
+        epsilon = 2**-149
+        q = Quat(epsilon, epsilon, epsilon, 1)
+        axis, angle = q.to_axis_angle()
+        assert tuple(axis) == pytest.approx((1 / sqrt(3),) * 3, abs=1e-6)
+        # At this scale the angle in radians rounds to twice the vector length.
+        expected = degrees(2 * sqrt(3) * epsilon)
+        assert angle == pytest.approx(expected, abs=epsilon / 2)
+        assert Quat.IDENTITY.angle_to(q) == angle
 
     def test_to_euler_y90(self):
         q = Quat.from_axis_angle(Vec3.UP, 90)
@@ -228,6 +249,17 @@ class TestFiniteInputs:
         assert tuple(quat * Vec3(0.6, 0.8, 0)) == pytest.approx(
             (-0.8, 0.6, 0), abs=1e-6
         )
+
+    @pytest.mark.parametrize("scale", [1e-30, 1, 1e30])
+    @pytest.mark.parametrize("offset", [1e-8, 0.001, 0.01])
+    def test_from_two_vectors_retains_near_opposite_rotation_plane(self, scale, offset):
+        target = Vec3(-scale, 0, scale * offset)
+        rotation = Quat.from_two_vectors(Vec3(scale, 0, 0), target)
+        # The shortest rotation in the XZ plane leaves its normal fixed.
+        assert rotation * Vec3.UP == Vec3.UP
+        actual = rotation * Vec3.RIGHT
+        assert actual.x == pytest.approx(-1 / sqrt(1 + offset**2), abs=1e-6)
+        assert actual.z == pytest.approx(offset / sqrt(1 + offset**2), rel=2e-6)
 
     @pytest.mark.parametrize("scale", [1, 1e10, 1e20, 1e30])
     def test_from_direction_retains_requested_forward(self, scale):
