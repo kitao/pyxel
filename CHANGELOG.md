@@ -34,13 +34,15 @@
 - Sped up playback progress updates for long songs in MML Studio
 - Reduced work in the Perlin Noise and Synthesizer examples
 - Clarified API, MML, and Code Maker guides, examples, and editor illustrations
-- Updated Rust to nightly-2026-12-13, chrono to 0.4.46, and rand to 0.10.5
+- Updated wheel builds to Python 3.15.3 and Rust nightly-2026-12-14
+- Updated setup-python to 7.1.0 and action-gh-release to 3.0.6
+- Updated chrono to 0.4.46, rand to 0.10.5, and tar to 0.4.47
 - Updated indexmap to 2.15.0, serde to 1.0.230, and serde_json to 1.0.157
 - Updated sha2 to 0.11.3, sysinfo to 0.40.5, toml to 1.2.3, and zip to 9.9.0
 - Raised the minimum Node.js version for web development to 22.19.0
 - Updated Ace to 1.45.2 and Tailwind CSS to 4.3.5
 - Updated Wrangler to 4.173.1 and Undici to 8.14.1
-- Updated Prettier to 3.10.2, Playwright to 1.66.0, and axe-core to 4.14.1
+- Updated Prettier to 3.10.3, Playwright to 1.66.0, and axe-core to 4.14.1
 
 ## 3.0.6
 

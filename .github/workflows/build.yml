@@ -6,7 +6,7 @@ permissions:
   contents: read
 
 env:
-  PYTHON_VERSION: "3.15.2"
+  PYTHON_VERSION: "3.15.3"
   SDL2_SHA256: "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165"
   SDL2_VERSION: "2.32.10"
 
@@ -55,7 +55,7 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
 
       - name: Install Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           architecture: ${{ matrix.arch }}
           python-version: ${{ env.PYTHON_VERSION }}
@@ -110,7 +110,7 @@ jobs:
       - *install-rust
 
       - name: Install Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -332,7 +332,7 @@ jobs:
     steps:
       - name: Install Python
         if: ${{ !matrix.skip_import }}
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           architecture: ${{ matrix.arch }}
           python-version: ${{ env.PYTHON_VERSION }}
