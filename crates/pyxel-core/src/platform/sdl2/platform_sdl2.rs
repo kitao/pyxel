@@ -469,11 +469,8 @@ impl PlatformSdl2 {
             super::super::facade::swap_window();
             last_frame_ms = next_frame_ms;
 
-            // Catch up if frames were missed
             let ticks = unsafe { SDL_GetTicks64() } as f64;
-            while next_frame_ms <= ticks {
-                next_frame_ms += frame_ms;
-            }
+            next_frame_ms = next_frame_time(next_frame_ms, frame_ms, ticks);
         }
     }
 
@@ -499,7 +496,7 @@ impl PlatformSdl2 {
     #[cfg(not(target_os = "emscripten"))]
     pub fn step_frame(&mut self, fps: u32) {
         let frame_ms = 1000.0 / f64::from(fps);
-        let mut next_frame_ms = self
+        let next_frame_ms = self
             .next_update_ms
             .unwrap_or(unsafe { SDL_GetTicks64() } as f64);
 
@@ -514,12 +511,8 @@ impl PlatformSdl2 {
 
         self.swap_window();
 
-        // Catch up if frames were missed
         let ticks = unsafe { SDL_GetTicks64() } as f64;
-        while next_frame_ms <= ticks {
-            next_frame_ms += frame_ms;
-        }
-        self.next_update_ms = Some(next_frame_ms);
+        self.next_update_ms = Some(next_frame_time(next_frame_ms, frame_ms, ticks));
     }
 
     #[cfg(target_os = "emscripten")]
@@ -570,6 +563,23 @@ impl Drop for PlatformSdl2 {
     }
 }
 
+fn next_frame_time(scheduled_ms: f64, frame_ms: f64, now_ms: f64) -> f64 {
+    let next = scheduled_ms + frame_ms;
+    if next > now_ms {
+        return next;
+    }
+
+    // Skip missed frames in one step without shifting the original schedule.
+    // At high frame rates a frame can be smaller than one clock ULP.
+    let missed = ((now_ms - scheduled_ms) / frame_ms).floor();
+    let next = scheduled_ms + (missed + 1.0) * frame_ms;
+    if next > now_ms {
+        next
+    } else {
+        (next + frame_ms).max(now_ms.next_up())
+    }
+}
+
 // Frames may run up to half a frame early to tolerate callback timing jitter.
 #[cfg(any(target_os = "emscripten", test))]
 fn advance_frame_schedule(
@@ -584,10 +594,7 @@ fn advance_frame_schedule(
 
     let delta_ms = (*next_frame_ms - *last_frame_ms) as f32;
     *last_frame_ms = *next_frame_ms;
-    *next_frame_ms += frame_ms;
-    while *next_frame_ms <= now_ms {
-        *next_frame_ms += frame_ms;
-    }
+    *next_frame_ms = next_frame_time(*next_frame_ms, frame_ms, now_ms);
     Some(delta_ms)
 }
 
@@ -723,7 +730,7 @@ mod tests {
     use glow::Context;
 
     use super::{
-        advance_frame_schedule, browser_save_script, release_window_resources,
+        advance_frame_schedule, browser_save_script, next_frame_time, release_window_resources,
         window_title_c_string, SDL_Window,
     };
     #[cfg(not(target_os = "emscripten"))]
@@ -851,6 +858,21 @@ mod tests {
         AUDIO_DEVICE_ID.store(42, Ordering::Relaxed);
         assert_eq!(saved_audio_device_id_for_start(), None);
         assert_eq!(AUDIO_DEVICE_ID.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn test_next_frame_time_keeps_phase_after_a_pause() {
+        assert_eq!(next_frame_time(5.0, 10.0, 4.0), 15.0);
+        assert_eq!(next_frame_time(5.0, 10.0, 15.0), 25.0);
+        assert_eq!(next_frame_time(5.0, 10.0, 86_400_002.0), 86_400_005.0);
+    }
+
+    #[test]
+    fn test_next_frame_time_advances_when_adding_one_frame_rounds_down() {
+        let now = f64::from(1_u32 << 31);
+        let frame = 1000.0 / f64::from(u32::MAX);
+        assert_eq!(now + frame, now);
+        assert_eq!(next_frame_time(now, frame, now), now.next_up());
     }
 
     #[test]

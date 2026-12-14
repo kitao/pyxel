@@ -1320,7 +1320,19 @@ class TestWidget:
             pyxel.flip()
             root._end_capture()
 
-    def test_held_click_keeps_capture_until_release(self):
+    @pytest.mark.parametrize(
+        "press_frame,release_frame,click",
+        [
+            (100, 101, True),
+            (100, 105, True),
+            (100, 106, False),
+            (2**32 - 3, 2, True),
+            (2**32 - 3, 3, False),
+        ],
+    )
+    def test_held_button_releases_capture_and_checks_click_duration(
+        self, monkeypatch, press_frame, release_frame, click
+    ):
         saved_pos = (pyxel.mouse_x, pyxel.mouse_y)
         root = Widget(None, 0, 0, 10, 10)
         events = []
@@ -1331,6 +1343,7 @@ class TestWidget:
 
         try:
             pyxel.set_mouse_pos(2, 2)
+            monkeypatch.setitem(vars(pyxel), "frame_count", press_frame)
             pyxel.set_btn(pyxel.MOUSE_BUTTON_LEFT, True)
             root.update_all()
             pyxel.flip()
@@ -1338,13 +1351,17 @@ class TestWidget:
             assert Widget._mouse_capture_info.widget is root
             assert events == ["mouse_down"]
 
+            monkeypatch.setitem(vars(pyxel), "frame_count", release_frame)
             pyxel.set_btn(pyxel.MOUSE_BUTTON_LEFT, False)
             root.update_all()
             assert Widget._mouse_capture_info.widget is None
-            assert events == ["mouse_down", "mouse_up", "mouse_click"]
+            expected = ["mouse_down", "mouse_up"]
+            if click:
+                expected.append("mouse_click")
+            assert events == expected
             pyxel.flip()
             root.update_all()
-            assert events == ["mouse_down", "mouse_up", "mouse_click"]
+            assert events == expected
         finally:
             pyxel.set_btn(pyxel.MOUSE_BUTTON_LEFT, False)
             pyxel.set_mouse_pos(*saved_pos)

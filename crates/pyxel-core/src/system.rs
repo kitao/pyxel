@@ -97,12 +97,12 @@ impl Pyxel {
             };
             for _ in 1..update_count {
                 Self::run_update_frame(&mut callback);
-                *pyxel::frame_count() += 1;
+                Self::advance_frame_count();
             }
 
             Self::run_update_frame(&mut callback);
             Self::run_draw_frame(&mut callback);
-            *pyxel::frame_count() += 1;
+            Self::advance_frame_count();
         });
     }
 
@@ -156,7 +156,7 @@ impl Pyxel {
             pyxel.draw_frame();
             pyxel.system.fps
         };
-        *pyxel::frame_count() += 1;
+        Self::advance_frame_count();
 
         platform::step_frame(fps);
 
@@ -461,6 +461,11 @@ impl Pyxel {
 
     // Frame lifecycle
 
+    fn advance_frame_count() {
+        let mut frame_count = pyxel::frame_count();
+        *frame_count = frame_count.wrapping_add(1);
+    }
+
     pub(crate) fn update_screen_params(&mut self) {
         let (window_width, window_height) = platform::window_size();
         let w = *pyxel::width() as f32;
@@ -640,6 +645,20 @@ impl Pyxel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_count_wraps_at_u32_max() {
+        let saved_frame_count = *pyxel::frame_count();
+        *pyxel::frame_count() = u32::MAX;
+
+        Pyxel::advance_frame_count();
+        let wrapped = *pyxel::frame_count();
+        Pyxel::advance_frame_count();
+        let next = *pyxel::frame_count();
+        *pyxel::frame_count() = saved_frame_count;
+
+        assert_eq!((wrapped, next), (0, 1));
+    }
 
     #[test]
     fn perf_monitor_preserves_palette_mapping() {

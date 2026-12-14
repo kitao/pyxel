@@ -14,7 +14,7 @@ from .widget_var import WidgetVar
 class MouseCaptureInfo:
     widget = None
     key = None
-    time = None
+    press_frame = None
     press_pos = None
     last_pos = None
 
@@ -155,7 +155,7 @@ class Widget:
         capture_info = Widget._mouse_capture_info
         capture_info.widget = self
         capture_info.key = key
-        capture_info.time = pyxel.frame_count
+        capture_info.press_frame = pyxel.frame_count
         capture_info.press_pos = (pyxel.mouse_x, pyxel.mouse_y)
         capture_info.last_pos = capture_info.press_pos
 
@@ -171,7 +171,7 @@ class Widget:
         capture_info = Widget._mouse_capture_info
         capture_info.widget = None
         capture_info.key = None
-        capture_info.time = None
+        capture_info.press_frame = None
         capture_info.press_pos = None
         capture_info.last_pos = None
 
@@ -204,8 +204,10 @@ class Widget:
         if pyxel.btnr(capture_info.key) or not pyxel.btn(capture_info.key):
             self.trigger_event("mouse_up", capture_info.key, x, y)
             press_x, press_y = capture_info.press_pos
+            # frame_count wraps after 2**32 frames.
+            elapsed = (pyxel.frame_count - capture_info.press_frame) % 2**32
             if (
-                pyxel.frame_count <= capture_info.time + WIDGET_CLICK_TIME
+                elapsed <= WIDGET_CLICK_TIME
                 and abs(x - press_x) <= WIDGET_CLICK_DIST
                 and abs(y - press_y) <= WIDGET_CLICK_DIST
             ):
