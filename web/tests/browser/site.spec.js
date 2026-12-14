@@ -142,7 +142,7 @@ test("without JavaScript the homepage shows English and no language switch", asy
   }
 });
 
-test("homepage languages remain visible and usable on every screen size", async ({
+test("homepage language changes show one translation without horizontal overflow", async ({
   page,
 }) => {
   const guide = require("../../user-guide/user-guide.json");
@@ -194,7 +194,9 @@ test("homepage and guide keep the language selected on either page", async ({
   await expect(page.locator("#lang-select")).toHaveValue("ja");
 });
 
-test("the homepage in every language passes axe", async ({ page }) => {
+test("the homepage passes the enabled axe checks in every language", async ({
+  page,
+}) => {
   for (const { code } of require("../../user-guide/user-guide.json")
     .languages) {
     const path = `/pyxel/?lang=${code}`;
