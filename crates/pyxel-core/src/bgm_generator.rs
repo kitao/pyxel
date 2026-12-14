@@ -1413,7 +1413,7 @@ fn pick_target_note_idx(
 //   `melody_view` (Vec<Option<i32>>): public view returned to the caller.
 //   `sub_seed` (Vec<Option<i32>>): pre-shifted seed handed to `generate_submelody`.
 fn generate_melody(
-    progression: &[OwnedChordEntry],
+    chord_plan: &[MelodyChord],
     density: i32,
     use_16th: bool,
     lowest: i32,
@@ -1423,7 +1423,6 @@ fn generate_melody(
     require_tones: bool,
 ) -> (Vec<Option<i32>>, Vec<Option<i32>>) {
     let density = density as usize;
-    let chord_plan = build_melody_chord_plan(progression, key_shift, lowest);
 
     // Retry until the phrase satisfies the requested chord-tone constraints
     loop {
@@ -1449,7 +1448,7 @@ fn generate_melody(
                 loc,
                 false,
                 &mut state,
-                &chord_plan,
+                chord_plan,
                 None,
                 None,
                 key_shift,
@@ -1510,7 +1509,7 @@ fn generate_melody(
             continue;
         }
 
-        if !require_tones || melody_has_required_tones(&melody_view, None, &chord_plan) {
+        if !require_tones || melody_has_required_tones(&melody_view, None, chord_plan) {
             let sub_seed: Vec<Option<i32>> = sub_seed
                 .into_iter()
                 .map(|v| match v {
@@ -1734,7 +1733,7 @@ fn place_harmony(
 
 // Fill the submelody by reusing seeded harmony and placing new lower voices.
 fn generate_submelody(
-    progression: &[OwnedChordEntry],
+    chord_plan: &[MelodyChord],
     melody: &[Option<i32>],
     sub_seed: &[Option<i32>],
     base: &[Option<i32>],
@@ -1742,7 +1741,6 @@ fn generate_submelody(
     lowest: i32,
     rng: &mut Xoshiro256StarStar,
 ) -> Vec<Option<i32>> {
-    let chord_plan = build_melody_chord_plan(progression, key_shift, lowest);
     let rhythm_sub = pick_rhythm_events(rng, true, true);
     let mut state = MelodyState::new();
 
@@ -1766,7 +1764,7 @@ fn generate_submelody(
             loc,
             true,
             &mut state,
-            &chord_plan,
+            chord_plan,
             Some(melody),
             Some(base),
             key_shift,
@@ -2107,8 +2105,9 @@ fn generate_bgm(
     let progression = resolve_progression(chord, params.custom_progression.as_deref());
     let bits_per_step = chord_bits_per_step(&progression);
     let bass = generate_bass(params.base, &bits_per_step, key_shift);
+    let chord_plan = build_melody_chord_plan(&progression, key_shift, lowest);
     let mut melody_and_seed = generate_melody(
-        &progression,
+        &chord_plan,
         density,
         use_16th,
         lowest,
@@ -2121,9 +2120,8 @@ fn generate_bgm(
 
     // Regenerate paired voices until required chord tones are covered
     if instr >= 2 {
-        let chord_plan = build_melody_chord_plan(&progression, key_shift, lowest);
         let mut candidate = generate_submelody(
-            &progression,
+            &chord_plan,
             &melody_and_seed.0,
             &melody_and_seed.1,
             &bass,
@@ -2138,7 +2136,7 @@ fn generate_bgm(
             }
 
             melody_and_seed = generate_melody(
-                &progression,
+                &chord_plan,
                 density,
                 use_16th,
                 lowest,
@@ -2149,7 +2147,7 @@ fn generate_bgm(
             );
 
             candidate = generate_submelody(
-                &progression,
+                &chord_plan,
                 &melody_and_seed.0,
                 &melody_and_seed.1,
                 &bass,
