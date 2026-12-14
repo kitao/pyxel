@@ -1351,6 +1351,7 @@ dependencies = [
  "libc",
  "noise",
  "paste",
+ "png",
  "rand 0.10.5",
  "rand_xoshiro",
  "serde",

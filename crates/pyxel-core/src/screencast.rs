@@ -119,68 +119,44 @@ impl Screencast {
 
         // Reuse scratch buffers across GIF frames.
         let mut base_rgb = vec![0u32; pixel_count];
-        let mut curr_rgb = vec![0u32; pixel_count];
         let mut diff_rgb = vec![0u32; pixel_count];
         let mut color_table = IndexMap::<Rgb24, u8>::with_capacity(256);
         let mut index_buf = Vec::<u8>::with_capacity(pixel_count);
         let mut scaled_buf = Vec::<u8>::with_capacity((width * scale * height * scale) as usize);
-        let mut palette = Vec::<u8>::with_capacity(256 * 3);
 
         // Carry fractional GIF ticks between frames instead of rounding each interval.
         let mut delay_remainder = self.fps as u64 / 2;
-
-        // Write the first frame as a full image baseline.
-        self.screen_at(0).write_rgb(&mut base_rgb);
         let full_rect = RectArea::new(0, 0, width, height);
-        Self::encode_region(
-            &base_rgb,
-            width,
-            full_rect,
-            scale,
-            false,
-            &mut color_table,
-            &mut index_buf,
-            &mut scaled_buf,
-            &mut palette,
-        );
+        for i in 0..self.num_captured_screens {
+            let mut palette = Vec::with_capacity(256 * 3);
+            let mut rect = full_rect;
+            let mut transparent = false;
+            if i == 0 {
+                self.screen_at(i).write_rgb(&mut base_rgb);
+            } else {
+                self.screen_at(i).write_rgb(&mut diff_rgb);
+                let diff_rect = Self::compute_diff(&mut base_rgb, &mut diff_rgb, width, height);
+                let overflow = Self::encode_region(
+                    &diff_rgb,
+                    width,
+                    diff_rect,
+                    scale,
+                    true,
+                    &mut color_table,
+                    &mut index_buf,
+                    &mut scaled_buf,
+                    &mut palette,
+                );
+                if !overflow {
+                    rect = diff_rect;
+                    transparent = true;
+                }
+            }
 
-        encoder
-            .write_frame(&Frame {
-                delay: self.screen_delay(0, &mut delay_remainder),
-                dispose: DisposalMethod::Any,
-                transparent: None,
-                needs_user_input: false,
-                top: 0,
-                left: 0,
-                width: (width * scale) as u16,
-                height: (height * scale) as u16,
-                interlaced: false,
-                palette: Some(palette.clone()),
-                buffer: Cow::Borrowed(&scaled_buf),
-            })
-            .map_err(|_| save_err())?;
-
-        // Write subsequent frames as diffs when their palette fits.
-        for i in 1..self.num_captured_screens {
-            self.screen_at(i).write_rgb(&mut curr_rgb);
-            let diff_rect =
-                Self::compute_diff(&mut base_rgb, &curr_rgb, width, height, &mut diff_rgb);
-
-            let overflow = Self::encode_region(
-                &diff_rgb,
-                width,
-                diff_rect,
-                scale,
-                true,
-                &mut color_table,
-                &mut index_buf,
-                &mut scaled_buf,
-                &mut palette,
-            );
-            if overflow {
-                // Too many colors for a transparent diff; write a full frame.
+            // Use a full frame initially and when transparency would need a 257th color.
+            if !transparent {
                 Self::encode_region(
-                    &curr_rgb,
+                    &base_rgb,
                     width,
                     full_rect,
                     scale,
@@ -190,42 +166,31 @@ impl Screencast {
                     &mut scaled_buf,
                     &mut palette,
                 );
-
-                encoder
-                    .write_frame(&Frame {
-                        delay: self.screen_delay(i, &mut delay_remainder),
-                        dispose: DisposalMethod::Any,
-                        transparent: None,
-                        needs_user_input: false,
-                        top: 0,
-                        left: 0,
-                        width: (width * scale) as u16,
-                        height: (height * scale) as u16,
-                        interlaced: false,
-                        palette: Some(palette.clone()),
-                        buffer: Cow::Borrowed(&scaled_buf),
-                    })
-                    .map_err(|_| save_err())?;
-            } else {
-                let scaled_rect = Self::scale_rect(diff_rect, scale);
-                encoder
-                    .write_frame(&Frame {
-                        delay: self.screen_delay(i, &mut delay_remainder),
-                        dispose: DisposalMethod::Keep,
-                        transparent: Some(0),
-                        needs_user_input: false,
-                        top: scaled_rect.top() as u16,
-                        left: scaled_rect.left() as u16,
-                        width: scaled_rect.width() as u16,
-                        height: scaled_rect.height() as u16,
-                        interlaced: false,
-                        palette: Some(palette.clone()),
-                        buffer: Cow::Borrowed(&scaled_buf),
-                    })
-                    .map_err(|_| save_err())?;
             }
+
+            let scaled_rect = Self::scale_rect(rect, scale);
+            encoder
+                .write_frame(&Frame {
+                    delay: self.screen_delay(i, &mut delay_remainder),
+                    dispose: if transparent {
+                        DisposalMethod::Keep
+                    } else {
+                        DisposalMethod::Any
+                    },
+                    transparent: transparent.then_some(0),
+                    top: scaled_rect.top() as u16,
+                    left: scaled_rect.left() as u16,
+                    width: scaled_rect.width() as u16,
+                    height: scaled_rect.height() as u16,
+                    palette: Some(palette),
+                    buffer: Cow::Borrowed(&scaled_buf),
+                    ..Frame::default()
+                })
+                .map_err(|_| save_err())?;
         }
 
+        // Dropping the encoder would discard errors writing the GIF trailer.
+        encoder.into_inner().map_err(|_| save_err())?;
         self.reset();
         Ok(true)
     }
@@ -249,11 +214,13 @@ impl Screencast {
         } else {
             let frame_count = self.screen_at(index).frame_count;
             let next_frame_count = self.screen_at(index + 1).frame_count;
-            // The frame counter can restart (pyxel.reset); treat it as one frame.
-            if frame_count > next_frame_count {
+            // Consecutive draws are less than half a counter cycle apart.
+            // A larger wrapped gap indicates a reset.
+            let elapsed = next_frame_count.wrapping_sub(frame_count);
+            if elapsed > i32::MAX as u32 {
                 1
             } else {
-                next_frame_count - frame_count
+                elapsed
             }
         };
         if self.fps > 50 {
@@ -266,13 +233,8 @@ impl Screencast {
         (total / self.fps as u64).min(u16::MAX as u64) as u16
     }
 
-    fn compute_diff(
-        base: &mut [Rgb24],
-        next: &[Rgb24],
-        width: u32,
-        height: u32,
-        diff: &mut [Rgb24],
-    ) -> RectArea {
+    // Update the full frame in base and leave only changed pixels in the input buffer.
+    fn compute_diff(base: &mut [Rgb24], diff: &mut [Rgb24], width: u32, height: u32) -> RectArea {
         let w = width as usize;
         let h = height as usize;
         let mut min_x = w;
@@ -283,7 +245,7 @@ impl Screencast {
         for y in 0..h {
             for x in 0..w {
                 let i = y * w + x;
-                let rgb = next[i];
+                let rgb = diff[i];
                 if rgb == base[i] {
                     diff[i] = TRANSPARENT;
                 } else {
@@ -292,7 +254,6 @@ impl Screencast {
                     max_x = max_x.max(x);
                     max_y = max_y.max(y);
                     base[i] = rgb;
-                    diff[i] = rgb;
                 }
             }
         }
@@ -512,6 +473,7 @@ mod tests {
     fn test_screen_delays_keep_gaps_reset_and_high_rate_behavior() {
         for (fps, frames, expected) in [
             (30, vec![100, 102, 106, 1, 2], vec![7, 13, 3, 4, 3]),
+            (30, vec![u32::MAX - 1, 1, 2], vec![10, 3, 4]),
             (60, vec![100, 101, 104, 1], vec![2, 5, 2, 2]),
             (120, vec![100, 101], vec![1, 1]),
         ] {
@@ -533,8 +495,8 @@ mod tests {
     fn test_compute_diff() {
         let mut base = vec![0x111111, 0x111111, 0x111111, 0x111111];
         let next = vec![0x111111, 0x222222, 0x111111, 0x333333];
-        let mut diff = vec![0; 4];
-        let rect = Screencast::compute_diff(&mut base, &next, 2, 2, &mut diff);
+        let mut diff = next.clone();
+        let rect = Screencast::compute_diff(&mut base, &mut diff, 2, 2);
         assert_eq!(
             (rect.left(), rect.top(), rect.width(), rect.height()),
             (1, 0, 1, 2)
@@ -546,9 +508,8 @@ mod tests {
     #[test]
     fn test_compute_diff_identical_frames() {
         let mut base = vec![0x111111; 4];
-        let next = vec![0x111111; 4];
-        let mut diff = vec![0; 4];
-        let rect = Screencast::compute_diff(&mut base, &next, 2, 2, &mut diff);
+        let mut diff = base.clone();
+        let rect = Screencast::compute_diff(&mut base, &mut diff, 2, 2);
         assert!(rect.is_empty());
         assert_eq!(diff, [TRANSPARENT; 4]);
     }

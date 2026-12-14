@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::BufWriter;
 use std::path::Path;
 use std::{array, ptr};
 
@@ -252,17 +254,28 @@ impl Image {
             }
         }
 
-        let image = imageops::resize(
-            &image,
-            scaled_width,
-            scaled_height,
-            imageops::FilterType::Nearest,
-        );
+        if scale != 1 {
+            image = imageops::resize(
+                &image,
+                scaled_width,
+                scaled_height,
+                imageops::FilterType::Nearest,
+            );
+        }
+
         let filename = utils::add_file_extension(filename, ".png");
-        image
-            .save(&filename)
-            .map_err(|_| format!("Failed to save file '{filename}'"))?;
-        Ok(())
+        let save_err = || format!("Failed to save file '{filename}'");
+        image::ImageFormat::from_path(&filename).map_err(|_| save_err())?;
+        let file = File::create(&filename).map_err(|_| save_err())?;
+        let mut encoder = png::Encoder::new(BufWriter::new(file), scaled_width, scaled_height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_compression(png::Compression::Fast);
+        encoder.set_filter(png::Filter::Adaptive);
+
+        // Finish explicitly so errors writing the final chunk or flushing reach the caller.
+        let mut writer = encoder.write_header().map_err(|_| save_err())?;
+        writer.write_image_data(&image).map_err(|_| save_err())?;
+        writer.finish().map_err(|_| save_err())
     }
 
     // Clip and offset

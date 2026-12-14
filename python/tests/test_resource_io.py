@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 import tomllib
 import zipfile
 from pathlib import Path
@@ -54,7 +57,10 @@ class TestSaveLoad:
         path.with_suffix(".pyxpal").write_text("not-hex\n", encoding="utf-8")
         pyxel.images[0].cls(7)
 
-        with pytest.raises(Exception, match="^Failed to parse line"):
+        with raises_exact(
+            Exception,
+            f"Failed to parse line 1 in '{path.with_suffix('.pyxpal')}': 'not-hex'",
+        ):
             pyxel.load(str(path))
         assert pyxel.images[0].pget(0, 0) == 7
 
@@ -184,7 +190,9 @@ class TestSaveLoad:
         )
         pyxel.images[0].cls(7)
 
-        with pytest.raises(Exception, match=r"tilemaps\[0\]\.data must not be empty"):
+        with raises_exact(
+            Exception, "Invalid resource data: tilemaps[0].data must not be empty"
+        ):
             pyxel.load(str(path))
         assert pyxel.images[0].pget(0, 0) == 7
 
@@ -381,6 +389,7 @@ class TestSaveLoad:
         pyxel.save(full_path)
         pyxel.images[0].cls(0)
         pyxel.load(full_path, exclude_images=False, excl_images=True)  # type: ignore[call-arg]
+        assert capfd.readouterr().out == ""
         assert pyxel.images[0].pget(0, 0) == 0
 
         pyxel.load(full_path)
@@ -419,6 +428,53 @@ class TestPalette:
 
 
 class TestScreenshot:
+    @pytest.mark.skipif(os.name != "posix", reason="requires a file size limit")
+    @pytest.mark.parametrize("extension", ["png", "gif"])
+    def test_capture_reports_final_write_failure(self, extension, tmp_path):
+        # Confine the file size limit and signal handling to the child.
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                """
+import resource
+import signal
+import sys
+from pathlib import Path
+
+import pyxel
+
+pyxel.init(8, 8, headless=True)
+path = Path(sys.argv[1])
+save = pyxel.screencast if path.suffix == ".gif" else pyxel.screenshot
+pyxel.cls(7)
+pyxel.flip()
+save(str(path))
+expected = path.read_bytes()
+
+pyxel.flip()
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+limit = resource.getrlimit(resource.RLIMIT_FSIZE)
+resource.setrlimit(resource.RLIMIT_FSIZE, (len(expected) - 1, limit[1]))
+try:
+    save(str(path))
+except Exception as exc:
+    assert type(exc) is Exception
+    assert str(exc) == f"Failed to save file '{path}'"
+else:
+    raise AssertionError("incomplete capture reported as saved")
+finally:
+    resource.setrlimit(resource.RLIMIT_FSIZE, limit)
+
+save(str(path))
+assert path.read_bytes() == expected
+""",
+                str(tmp_path / f"capture.{extension}"),
+            ],
+            check=True,
+            timeout=10,
+        )
+
     def test_screenshot(self, tmp_path):
         pyxel.cls(7)
         pyxel.flip()

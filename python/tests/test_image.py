@@ -650,6 +650,7 @@ class TestImageIO:
                 incl_colors=True,  # type: ignore[call-arg]
             )
             assert len(pyxel.colors) > 1
+            assert capfd.readouterr().out == ""
             has_nonzero = any(img2.pget(x, 0) != 0 for x in range(16))
             assert has_nonzero
         finally:

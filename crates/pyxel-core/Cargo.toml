@@ -27,6 +27,7 @@ indexmap = "2.7"
 libc = "0.2"
 noise = "0.9"
 paste = "1.0"
+png = "0.18"
 rand = "0.10"
 rand_xoshiro = "0.8"
 serde = { features = ["derive"], version = "1.0" }
