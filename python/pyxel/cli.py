@@ -128,10 +128,7 @@ def watch_and_run_python_script(watch_dir: str, python_script_file: str) -> None
 
 def get_pyxel_app_metadata(pyxel_app_file: str) -> dict[str, str]:
     metadata: dict[str, str] = {}
-    with _open_pyxel_app(pyxel_app_file) as zf:
-        if not zf.comment:
-            return metadata
-        comment = zf.comment.decode(encoding="utf-8")
+    comment = _read_metadata_comment(pyxel_app_file)
 
     for line in re.split(r"\r\n|\r|\n", comment):
         if line.startswith("-"):
@@ -143,9 +140,9 @@ def get_pyxel_app_metadata(pyxel_app_file: str) -> dict[str, str]:
 
 
 def print_pyxel_app_metadata(pyxel_app_file: str) -> None:
-    with _open_pyxel_app(pyxel_app_file) as zf:
-        if zf.comment:
-            print(zf.comment.decode(encoding="utf-8"))
+    comment = _read_metadata_comment(pyxel_app_file)
+    if comment:
+        print(comment)
 
 
 def play_pyxel_app(pyxel_app_file: str) -> None:
@@ -196,6 +193,9 @@ def package_pyxel_app(app_dir: str, startup_script_file: str) -> None:
         )
 
     metadata_comment = _make_metadata_comment(startup_script_file)
+    comment = metadata_comment.encode("utf-8")
+    if len(comment) > zipfile.ZIP_MAX_COMMENT:
+        _exit_with_error("Pyxel app metadata is too long")
     if metadata_comment:
         print(metadata_comment)
 
@@ -211,7 +211,7 @@ def package_pyxel_app(app_dir: str, startup_script_file: str) -> None:
             "w",
             compression=zipfile.ZIP_DEFLATED,
         ) as zf:
-            zf.comment = metadata_comment.encode(encoding="utf-8")
+            zf.comment = comment
             startup_arcname = (
                 Path(app_path.name) / pyxel.APP_STARTUP_SCRIPT_FILE
             ).as_posix()
@@ -262,7 +262,9 @@ def create_executable_from_pyxel_app(pyxel_app_file: str) -> None:
                 'pip install "pyxel[app2exe]"'
             )
 
-        app_dir, startup_script = _extract_pyxel_app(pyxel_app_file)
+        app_dir, startup_script = _extract_pyxel_app(
+            pyxel_app_file, app2exe_dir / "source"
+        )
         imports = pyxel.utils.list_imported_modules(
             str(startup_script), app_dir=app_dir
         )
@@ -482,9 +484,18 @@ def _open_pyxel_app(pyxel_app_file):
         _exit_with_error(f"invalid Pyxel app archive: '{pyxel_app_file}'")
 
 
-def _extract_pyxel_app(pyxel_app_file):
+def _read_metadata_comment(pyxel_app_file):
     with _open_pyxel_app(pyxel_app_file) as zf:
-        app_dir = Path(_create_app_dir())
+        try:
+            return zf.comment.decode("utf-8")
+        except UnicodeDecodeError:
+            _exit_with_error("invalid Pyxel app metadata")
+
+
+def _extract_pyxel_app(pyxel_app_file, app_dir=None):
+    with _open_pyxel_app(pyxel_app_file) as zf:
+        if app_dir is None:
+            app_dir = Path(_create_app_dir())
         app_dir_abs = app_dir.resolve()
         for name in zf.namelist():
             target = (app_dir / name).resolve()
@@ -494,7 +505,11 @@ def _extract_pyxel_app(pyxel_app_file):
         zf.extractall(app_dir)
 
     for setting_file in app_dir.glob(f"*/{pyxel.APP_STARTUP_SCRIPT_FILE}"):
-        startup_path = setting_file.read_text(encoding="utf-8").strip()
+        # A carriage return inside a POSIX filename must survive the round trip.
+        try:
+            startup_path = setting_file.read_bytes().decode("utf-8").strip()
+        except (OSError, UnicodeDecodeError):
+            _exit_with_error(f"invalid startup script marker: '{setting_file.name}'")
         startup_file = _resolve_pyxel_app_startup_path(
             setting_file.parent, startup_path
         )

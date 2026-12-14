@@ -167,6 +167,19 @@ class TestWatchCommand:
 
 
 class TestPyxelAppMetadata:
+    @pytest.mark.parametrize(
+        "read", [pyxel.cli.get_pyxel_app_metadata, pyxel.cli.play_pyxel_app]
+    )
+    def test_invalid_comment(self, read, tmp_path, capsys):
+        app_file = tmp_path / "broken.pyxapp"
+        with zipfile.ZipFile(app_file, "w") as archive:
+            archive.comment = b"\xff"
+
+        with pytest.raises(SystemExit) as exc:
+            read(str(app_file))
+        assert exc.value.code == 1
+        assert capsys.readouterr().out == "invalid Pyxel app metadata\n"
+
     @pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
     def test_nonascii_comment_before_cookie_and_c1_metadata(self, tmp_path, newline):
         source = (
@@ -569,7 +582,14 @@ class TestPackage:
     @pytest.mark.skipif(os.name == "nt", reason="paths are not valid on Windows")
     @pytest.mark.parametrize(
         "startup",
-        ["C:/main.py", "src\\main.py", "C:main.py", "main\tname.py", "main\nname.py"],
+        [
+            "C:/main.py",
+            "src\\main.py",
+            "C:main.py",
+            "main\tname.py",
+            "main\nname.py",
+            "main\rname.py",
+        ],
     )
     def test_preserves_posix_startup_path(self, startup, capsys, tmp_path, monkeypatch):
         app_dir = tmp_path / "my_app"
@@ -593,6 +613,32 @@ class TestPackage:
         assert "added 'my_app/main.py'" in out
         assert "added 'my_app/assets/data.txt'" in out
         assert f"added 'my_app/{pyxel.APP_STARTUP_SCRIPT_FILE}'" in out
+
+    def test_metadata_limit_counts_utf8_bytes(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        script = _make_app(tmp_path) / "main.py"
+        prefix = "# author: Me\n# title: "
+        header = prefix + "あ" * 21000
+        script.write_text(header, encoding="utf-8")
+        comment = pyxel.cli._make_metadata_comment(script)
+        header += "x" * (zipfile.ZIP_MAX_COMMENT - len(comment.encode("utf-8")))
+        script.write_text(header, encoding="utf-8")
+
+        pyxel.cli.package_pyxel_app("my_app", str(script))
+        app = Path("my_app.pyxapp")
+        original = app.read_bytes()
+        assert pyxel.cli.get_pyxel_app_metadata(str(app)) == {
+            "author": "Me",
+            "title": header.removeprefix(prefix),
+        }
+        capsys.readouterr()
+
+        script.write_text(header + "x", encoding="utf-8")
+        with pytest.raises(SystemExit) as exc:
+            pyxel.cli.package_pyxel_app("my_app", str(script))
+        assert exc.value.code == 1
+        assert capsys.readouterr().out == "Pyxel app metadata is too long\n"
+        assert app.read_bytes() == original
 
     def test_packaging_failure_preserves_existing_app(self, tmp_path, monkeypatch):
         app_dir = _make_app(tmp_path)
@@ -629,11 +675,15 @@ class TestApp2exe:
         )
         assert list((tmp_path / pyxel.BASE_DIR).glob("app2exe-*")) == []
 
+    @staticmethod
+    def _write_app(app_file):
+        with zipfile.ZipFile(app_file, "w") as archive:
+            archive.writestr(f"app/{pyxel.APP_STARTUP_SCRIPT_FILE}", "main.py")
+            archive.writestr("app/main.py", "pass")
+
     def test_build_artifacts_are_isolated_from_user_files(self, tmp_path, monkeypatch):
         app_file = tmp_path / "my_app.pyxapp"
-        app_file.write_bytes(b"not used")
-        startup_script = tmp_path / "main.py"
-        startup_script.write_text("", encoding="utf-8")
+        self._write_app(app_file)
 
         cwd = tmp_path / "work"
         cwd.mkdir()
@@ -655,15 +705,13 @@ class TestApp2exe:
         monkeypatch.setattr(
             pyxel.cli.importlib.util, "find_spec", lambda _name: object()
         )
-        monkeypatch.setattr(
-            pyxel.cli, "_extract_pyxel_app", lambda _path: (tmp_path, startup_script)
-        )
         monkeypatch.setattr(pyxel.cli.subprocess, "run", run_pyinstaller)
 
         pyxel.cli.create_executable_from_pyxel_app(os.path.relpath(app_file, cwd))
         pyxel.cli.create_executable_from_pyxel_app(os.path.relpath(app_file, cwd))
 
         assert len(commands) == 2
+        assert list((temp_dir / pyxel.BASE_DIR).iterdir()) == []
         work_dirs = []
         for command in commands:
             app2exe_dir = Path(command[command.index("--specpath") + 1])
@@ -686,11 +734,9 @@ class TestApp2exe:
         self, tmp_path, monkeypatch
     ):
         app_file = tmp_path / "real.pyxapp"
-        app_file.write_bytes(b"not used")
+        self._write_app(app_file)
         symlink = tmp_path / "alias.pyxapp"
         symlink.symlink_to(app_file)
-        startup_script = tmp_path / "main.py"
-        startup_script.write_text("", encoding="utf-8")
 
         command = None
         bootstrap_script = None
@@ -704,9 +750,6 @@ class TestApp2exe:
         monkeypatch.setattr(
             pyxel.cli.importlib.util, "find_spec", lambda _name: object()
         )
-        monkeypatch.setattr(
-            pyxel.cli, "_extract_pyxel_app", lambda _path: (tmp_path, startup_script)
-        )
         monkeypatch.setattr(pyxel.cli.subprocess, "run", run_pyinstaller)
 
         pyxel.cli.create_executable_from_pyxel_app(str(symlink))
@@ -718,9 +761,7 @@ class TestApp2exe:
 
     def test_uppercase_extension_is_preserved_in_bootstrap(self, tmp_path, monkeypatch):
         app_file = tmp_path / "Demo.PYXAPP"
-        app_file.write_bytes(b"not used")
-        startup_script = tmp_path / "main.py"
-        startup_script.write_text("", encoding="utf-8")
+        self._write_app(app_file)
         bootstrap_script = None
 
         def run_pyinstaller(args, *, check):
@@ -730,9 +771,6 @@ class TestApp2exe:
 
         monkeypatch.setattr(
             pyxel.cli.importlib.util, "find_spec", lambda _name: object()
-        )
-        monkeypatch.setattr(
-            pyxel.cli, "_extract_pyxel_app", lambda _path: (tmp_path, startup_script)
         )
         monkeypatch.setattr(pyxel.cli.subprocess, "run", run_pyinstaller)
 
@@ -745,6 +783,8 @@ class TestApp2exe:
     def test_exe_runs_with_resource(self, tmp_path, monkeypatch, app_name):
         pytest.importorskip("PyInstaller")
         monkeypatch.setenv("PYINSTALLER_CONFIG_DIR", str(tmp_path / "pyinstaller"))
+        sentinel = tmp_path / "resource.success"
+        monkeypatch.setenv("PYXEL_RESOURCE_SENTINEL", str(sentinel))
         app_dir = tmp_path / app_name
         (app_dir / "assets").mkdir(parents=True)
         shutil.copy(
@@ -752,6 +792,8 @@ class TestApp2exe:
             app_dir / "assets" / "sample.pyxres",
         )
         (app_dir / "main.py").write_text(
+            "import os\n"
+            "from pathlib import Path\n"
             "from xml.etree import ElementTree\n"
             "\n"
             "import pyxel\n"
@@ -759,6 +801,7 @@ class TestApp2exe:
             "assert ElementTree.fromstring('<root />').tag == 'root'\n"
             "pyxel.init(64, 64, headless=True)\n"
             'pyxel.load("assets/sample.pyxres")\n'
+            'Path(os.environ["PYXEL_RESOURCE_SENTINEL"]).write_text("ok")\n'
             "\n"
             "\n"
             "def update():\n"
@@ -789,6 +832,7 @@ class TestApp2exe:
             f"stdout={result.stdout.decode(errors='replace')}\n"
             f"stderr={result.stderr.decode(errors='replace')}"
         )
+        assert sentinel.read_text(encoding="utf-8") == "ok"
 
     def test_exe_runs_with_parent_package_dependency(self, tmp_path, monkeypatch):
         pytest.importorskip("PyInstaller")
@@ -841,10 +885,17 @@ class TestApp2exe:
         pytest.importorskip("PyInstaller")
         monkeypatch.setenv("PYINSTALLER_CONFIG_DIR", str(tmp_path / "pyinstaller"))
 
+        sentinel = tmp_path / "alias.success"
+        monkeypatch.setenv("PYXEL_ALIAS_SENTINEL", str(sentinel))
         app_dir = tmp_path / "real"
         app_dir.mkdir()
         (app_dir / "main.py").write_text(
-            "import pyxel\npyxel.init(16, 16, headless=True)\npyxel.quit()\n",
+            "import os\n"
+            "from pathlib import Path\n"
+            "import pyxel\n"
+            "pyxel.init(16, 16, headless=True)\n"
+            'Path(os.environ["PYXEL_ALIAS_SENTINEL"]).write_text("ok")\n'
+            "pyxel.quit()\n",
             encoding="utf-8",
         )
         monkeypatch.chdir(tmp_path)
@@ -862,6 +913,7 @@ class TestApp2exe:
             f"stdout={result.stdout.decode(errors='replace')}\n"
             f"stderr={result.stderr.decode(errors='replace')}"
         )
+        assert sentinel.read_text(encoding="utf-8") == "ok"
 
     def test_missing_pyxapp_exits_with_error(self, capsys, tmp_path):
         missing = tmp_path / "nope.pyxapp"
@@ -896,7 +948,7 @@ class TestApp2exe:
             capsys.readouterr().out
             == f"no such file: '{pyxel.APP_STARTUP_SCRIPT_FILE}'\n"
         )
-        assert list((tmp_path / pyxel.BASE_DIR).glob("app2exe-*")) == []
+        assert list((tmp_path / pyxel.BASE_DIR).iterdir()) == []
 
 
 class TestApp2html:
@@ -1246,6 +1298,19 @@ class TestExtractPyxelAppSafety:
     def _build_zip_with_entry(zip_path, entry_name):
         with zipfile.ZipFile(zip_path, "w") as zf:
             zf.writestr(entry_name, b"malicious content")
+
+    @pytest.mark.parametrize("suffix", ["", "/"])
+    def test_invalid_startup_marker(self, suffix, tmp_path, monkeypatch, capsys):
+        monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+        app_file = tmp_path / "broken.pyxapp"
+        marker = pyxel.APP_STARTUP_SCRIPT_FILE
+        with zipfile.ZipFile(app_file, "w") as archive:
+            archive.writestr(f"app/{marker}{suffix}", b"\xff" if not suffix else b"")
+
+        with pytest.raises(SystemExit) as exc:
+            pyxel.cli.play_pyxel_app(str(app_file))
+        assert exc.value.code == 1
+        assert capsys.readouterr().out == f"invalid startup script marker: '{marker}'\n"
 
     def test_rejects_path_traversal_entry(self, capsys, tmp_path, monkeypatch):
         monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
