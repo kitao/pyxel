@@ -47,7 +47,7 @@ def test_localized_text_entries_are_complete_and_keep_placeholders():
             assert len(placeholder_sets) == 1, (path, value)
 
 
-def test_cube_guides_keep_structure_and_translated_content_in_sync():
+def test_cube_guides_align_sections_python_examples_and_navigation():
     path = ROOT_DIR / "web/user-guide/cube/user-guide.json"
     document = json.loads(path.read_text(encoding="utf-8"))
     guides = document["guides"]

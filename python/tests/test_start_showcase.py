@@ -75,7 +75,9 @@ def test_start_showcase_preserves_public_paths(showcase_url: str):
     assert CDN_RUNTIME_URL.encode() not in body
     assert b'src="/wasm/pyxel.js"' in body
     assert body.index(b"navigator.serviceWorker") < body.index(b"</head>")
-    assert b'<pyxel-run\n      root="../../../python/pyxel/examples"' in body
+    assert re.search(
+        rb'<pyxel-run(?=\s)[^>]*\sroot="\.\./\.\./\.\./python/pyxel/examples"', body
+    )
 
     status, body = _get(showcase_url + "/web/web-usage/index.html")
     assert status == 200
