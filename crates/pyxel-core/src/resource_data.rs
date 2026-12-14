@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::image::{Color, Image, RcImage};
 use crate::music::{Music, RcMusic};
 use crate::pyxel::{self, Pyxel};
+use crate::settings::RESOURCE_FORMAT_VERSION;
 use crate::sound::{RcSound, Sound, SoundEffect, SoundNote, SoundSpeed, SoundTone, SoundVolume};
 use crate::tilemap::{ImageSource, ImageTileCoord, RcTilemap, Tilemap};
 use crate::utils::{compress_vec2, expand_vec2, trim_empty_vec};
@@ -178,7 +179,26 @@ pub struct ResourceData {
 
 impl ResourceData {
     pub fn from_toml(toml_text: &str) -> Result<Self, String> {
-        toml::from_str(toml_text).map_err(|_| "Failed to parse resource data".to_string())
+        // Report an unsupported version even if the body uses unfamiliar syntax.
+        let (table, errors) = toml::de::DeTable::parse_recoverable(toml_text);
+        let format_version = table
+            .get_ref()
+            .get("format_version")
+            .and_then(|value| value.get_ref().as_integer())
+            .and_then(|version| i64::from_str_radix(version.as_str(), version.radix()).ok())
+            .and_then(|version| u32::try_from(version).ok())
+            .ok_or_else(|| "Failed to parse resource format version".to_string())?;
+        if format_version > RESOURCE_FORMAT_VERSION {
+            return Err(format!(
+                "Unsupported resource format version '{format_version}'"
+            ));
+        }
+        if !errors.is_empty() {
+            return Err("Failed to parse resource data".to_string());
+        }
+
+        Self::deserialize(toml::de::Deserializer::from(table))
+            .map_err(|_| "Failed to parse resource data".to_string())
     }
 
     pub fn from_runtime(

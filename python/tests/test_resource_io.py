@@ -11,7 +11,7 @@ from _assertions import raises_exact  # type: ignore[reportMissingImports]
 
 
 class TestSaveLoad:
-    @pytest.mark.parametrize("version", [1, 2, 3, 4])
+    @pytest.mark.parametrize("version", ["-0", 1, 2, 3, 4])
     def test_load_toml_resource_versions(self, tmp_path, version):
         path = tmp_path / "toml.pyxres"
         _write_resource(
@@ -64,6 +64,10 @@ class TestSaveLoad:
             "format_version = 99\n",
             '"format_version" = 99 # future version\n',
             "format_version_label = 1\nformat_version = 99\n",
+            (
+                'notes = """\nformat_version = 1\n"""\nformat_version = 99\n'
+                "images = []\ntilemaps = []\nsounds = []\nmusics = []\n"
+            ),
         ],
     )
     def test_load_unsupported_format_version(self, tmp_path, header):
@@ -84,6 +88,15 @@ class TestSaveLoad:
         _write_resource(path, f"format_version = {version}\nimages = [\n")
         with raises_exact(Exception, message):
             pyxel.load(str(path))
+
+    def test_load_ignores_version_in_multiline_text(self, tmp_path):
+        path = tmp_path / "metadata.pyxres"
+        _write_resource(
+            path,
+            'notes = """\nformat_version = 99\n"""\nformat_version = 1\n'
+            "images = []\ntilemaps = []\nsounds = []\nmusics = []\n",
+        )
+        pyxel.load(str(path))
 
     def test_nested_format_version_is_not_the_resource_version(self, tmp_path):
         path = tmp_path / "nested-version.pyxres"

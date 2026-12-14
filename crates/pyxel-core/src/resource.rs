@@ -13,7 +13,7 @@ use crate::resource_data::ResourceData;
 use crate::screencast::Screencast;
 use crate::settings::{
     BASE_DIR, DEFAULT_CAPTURE_SCALE, DEFAULT_CAPTURE_SEC, PALETTE_FILE_EXTENSION,
-    RESOURCE_ARCHIVE_NAME, RESOURCE_FILE_EXTENSION, RESOURCE_FORMAT_VERSION,
+    RESOURCE_ARCHIVE_NAME, RESOURCE_FILE_EXTENSION,
 };
 use crate::utils::add_file_extension;
 
@@ -55,13 +55,6 @@ impl Pyxel {
         let mut toml_text = String::new();
         file.read_to_string(&mut toml_text)
             .map_err(|_| format!("Failed to read file '{filename}'"))?;
-
-        let format_version = Self::parse_format_version(&toml_text)?;
-        if format_version > RESOURCE_FORMAT_VERSION {
-            return Err(format!(
-                "Unsupported resource format version '{format_version}'"
-            ));
-        }
 
         let resource_data = ResourceData::from_toml(&toml_text)?;
         let palette = Self::read_palette(filename)?;
@@ -282,26 +275,6 @@ impl Pyxel {
         } else {
             filename.to_string()
         }
-    }
-
-    fn parse_format_version(toml_text: &str) -> Result<u32, String> {
-        for line in toml_text.lines() {
-            if line.trim_start().starts_with('[') {
-                break;
-            }
-            let Ok(table) = toml::from_str::<toml::Table>(line) else {
-                continue;
-            };
-            if let Some(version) = table
-                .get("format_version")
-                .and_then(toml::Value::as_integer)
-                .and_then(|version| u32::try_from(version).ok())
-            {
-                return Ok(version);
-            }
-        }
-
-        Err("Failed to parse resource format version".to_string())
     }
 
     fn datetime_string() -> String {
