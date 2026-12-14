@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |-
-        Share what you’ve made with Pyxel! Your work will be featured in [Pyxel User Examples](https://kitao.dev/pyxel/user-examples/).
+        Share what you've made with Pyxel! Your work will be featured in [Pyxel User Examples](https://kitao.dev/pyxel/user-examples/).
 
         あなたが Pyxel で作った作品を紹介してください！ 投稿された作品は [Pyxel User Examples](https://kitao.dev/pyxel/user-examples/) に掲載されます。
   - type: input
@@ -12,7 +12,7 @@ body:
     attributes:
       label: "About your work / 作品の概要"
       description: |-
-        Describe what you’ve made in a sentence or so.
+        Describe what you've made in a sentence or so.
         Example: A puzzle game where you use your own shadow as a platform.
 
         どんな作品か、一文程度で紹介してください。
@@ -53,7 +53,7 @@ body:
     id: author
     attributes:
       label: "Author name / 作者名"
-      description: "Enter the author’s name. / 作者の名前を入力してください。"
+      description: "Enter the author's name. / 作者の名前を入力してください。"
     validations:
       required: true
   - type: input
@@ -61,7 +61,7 @@ body:
     attributes:
       label: "Author contact (optional) / 作者の連絡先（任意）"
       description: |-
-        Enter the author’s contact details, such as an email address, GitHub account, or X account.
+        Enter the author's contact details, such as an email address, GitHub account, or X account.
 
         作者の連絡先（メールアドレス、GitHub アカウント、X アカウントなど）を入力してください。
     validations:
