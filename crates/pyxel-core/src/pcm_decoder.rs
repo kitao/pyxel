@@ -92,10 +92,15 @@ pub fn load_pcm(filename: &str, target_rate: u32) -> Result<PcmData, String> {
         return Err(format!("No audio data found in file '{filename}'"));
     }
 
+    if sample_rate == 0 {
+        return Err(format!("Unknown sample rate in file '{filename}'"));
+    }
+
     let mono_samples = if sample_rate == target_rate {
         mono_samples
     } else {
         resample_linear(&mono_samples, sample_rate, target_rate)
+            .ok_or_else(|| format!("Failed to decode file '{filename}'"))?
     };
     let samples = mono_samples.into_iter().map(f32_to_i16).collect();
     Ok(PcmData { samples })
@@ -103,14 +108,14 @@ pub fn load_pcm(filename: &str, target_rate: u32) -> Result<PcmData, String> {
 
 // Helpers
 
-fn resample_linear(input: &[f32], src_rate: u32, dst_rate: u32) -> Vec<f32> {
-    if input.is_empty() || src_rate == dst_rate {
-        return input.to_vec();
-    }
+fn resample_linear(input: &[f32], src_rate: u32, dst_rate: u32) -> Option<Vec<f32>> {
+    // Rounding the ratio first can add a sample at an exact boundary.
+    let out_len = (input.len() as u128 * u128::from(dst_rate)).div_ceil(u128::from(src_rate));
+    let out_len = usize::try_from(out_len).ok()?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(out_len).ok()?;
 
     let ratio = src_rate as f64 / dst_rate as f64;
-    let out_len = ((input.len() as f64) / ratio).ceil() as usize;
-    let mut out = Vec::with_capacity(out_len);
 
     for i in 0..out_len {
         let src_pos = i as f64 * ratio;
@@ -121,7 +126,7 @@ fn resample_linear(input: &[f32], src_rate: u32, dst_rate: u32) -> Vec<f32> {
         out.push(s0 + (s1 - s0) * frac);
     }
 
-    out
+    Some(out)
 }
 
 fn f32_to_i16(sample: f32) -> i16 {
@@ -141,9 +146,21 @@ mod tests {
     #[test]
     fn test_resampling_length_interpolation_and_last_sample() {
         assert_eq!(
-            resample_linear(&[0.0, 0.5, 1.0], 22050, 44100),
+            resample_linear(&[0.0, 0.5, 1.0], 22050, 44100).unwrap(),
             [0.0, 0.25, 0.5, 0.75, 1.0, 1.0]
         );
-        assert_eq!(resample_linear(&[0.0, 0.5, 1.0], 44100, 22050), [0.0, 1.0]);
+        assert_eq!(
+            resample_linear(&[0.0, 0.5, 1.0], 44100, 22050).unwrap(),
+            [0.0, 1.0]
+        );
+    }
+
+    #[test]
+    fn test_resampling_exact_duration() {
+        // Exactly 20 ms at both rates.
+        assert_eq!(
+            resample_linear(&[1.0; 940], 47_000, 22_050).unwrap(),
+            [1.0; 441]
+        );
     }
 }
