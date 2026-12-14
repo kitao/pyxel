@@ -2,30 +2,32 @@
 
 ## 3.0.7
 
-- Sped up perspective drawing and blits with Image or Tilemap objects
+- Sped up perspective drawing
+- Reduced the cost of passing Image and Tilemap objects to blit functions
 - Sped up clipped copies within an image or tilemap
-- Skipped missed frame deadlines without stepping through them one by one
-- Fixed frame updates, GIF timing, and editor clicks when the frame count wraps
+- Skipped missed frame deadlines in one step after a pause
+- Handled frame count wraparound in updates, GIF timing, and editor clicks
 - Fixed overflow in performance monitor averages
-- Reported PNG and GIF write errors and kept unsaved screencasts for retry
+- Reported final PNG and GIF write errors and kept GIF frames for retry
 - Fixed resource version checks when multiline text contains `format_version`
 - Sped up Cube collision checks after edits to shared primitives
 - Improved angle and interpolation accuracy in Vec3 and Quat
 - Fixed precision loss in Mat4 determinants and inverses
 - Fixed Cube poses when keyframes round to the same positive frame
 - Sped up Cube scene export from deeply nested Blockbench groups
+- Restored Blockbench objects when preparing a Cube export fails
 - Fixed timing errors in very long MML ties and rests
 - Prevented PCM resampling from adding an extra sample
 - Reused chord data across voices when generating BGM
 - Reduced memory use when saving large sounds
 - Sped up slice deletion in Pyxel sequences, including Music.seqs
 - Sped up edits as the undo history grows in Pyxel Editor
-- Fixed the sound editor highlighting the next note too early
+- Kept the sound editor keyboard and cursors in sync with playback
 - Kept large sound numbers from overlapping in the music editor
 - Fixed case and Unicode normalization issues in packaged app startup paths
 - Stopped packaging if the startup script is excluded or metadata is too long
 - Made the CLI report unreadable app metadata and startup paths
-- Cleaned up temporary files even when app2exe fails
+- Cleaned up extracted app files even when app2exe fails
 - Removed duplicate error headings in Pyxel Web
 - Skipped duplicate writes when running or exporting Code Maker projects
 - Made Code Maker report interrupted saves
