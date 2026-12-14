@@ -11,6 +11,10 @@ from .widgets import ImageButton, ImageToggleButton, NumberPicker
 
 _SOUND_FIELDS = ("notes", "tones", "volumes", "effects")
 
+# Match the whole audio clocks per tick in Sound::emit_fixed_params.
+_AUDIO_CLOCK_RATE = 1_789_773
+_CLOCKS_PER_TICK = _AUDIO_CLOCK_RATE // 120
+
 _FIELD_HELP = (
     "NOTE:CLICK/PIANO_KEY+ENTER/BS/DEL",
     "TONE:T/S/P/N/BS/DEL",
@@ -27,6 +31,7 @@ class SoundEditor(EditorBase):
     #   note_var
     #   should_loop_var
     #   is_playing_var
+    #   play_index_var
     #   help_message_var
     #
     # Events:
@@ -51,6 +56,7 @@ class SoundEditor(EditorBase):
         self.new_var("octave_var", 2)
         self.new_var("is_playing_var", None)
         self.add_var_event_listener("is_playing_var", "get", self.__on_is_playing_get)
+        self.new_var("play_index_var", None)
 
         self._sound_picker = NumberPicker(
             self, 45, 17, min_value=0, max_value=pyxel.NUM_SOUNDS - 1, value=0
@@ -259,6 +265,14 @@ class SoundEditor(EditorBase):
             self.field_cursor.process_input()
 
     def __on_draw(self):
+        # Use one playback position for all fields in this frame.
+        play_pos = pyxel.play_pos(0)
+        if play_pos is None:
+            self.play_index_var = None
+        else:
+            clocks = round(play_pos[1] * _AUDIO_CLOCK_RATE)
+            self.play_index_var = clocks // (_CLOCKS_PER_TICK * self.speed_var)
+
         self.draw_panel(11, 16, 218, 157)
         pyxel.text(23, 18, "SOUND", TEXT_LABEL_COLOR)
         pyxel.text(83, 18, "SPEED", TEXT_LABEL_COLOR)

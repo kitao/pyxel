@@ -62,9 +62,9 @@ _FULL_WHITE_KEYS = {2, 7, 9}  # D, G, A - between two black keys
 class PianoKeyboard(Widget):
     # Variables:
     #   note_var
-    #   speed_var
     #   octave_var
     #   is_playing_var
+    #   play_index_var
     #   help_message_var
     #
     # Events:
@@ -79,9 +79,9 @@ class PianoKeyboard(Widget):
 
         self.field_cursor = parent.field_cursor
         self.get_field = parent.get_field
-        self.copy_var("speed_var", parent)
         self.copy_var("octave_var", parent)
         self.copy_var("is_playing_var", parent)
+        self.copy_var("play_index_var", parent)
         self.copy_var("help_message_var", parent)
         self.new_var("note_var", None)
 
@@ -159,11 +159,11 @@ class PianoKeyboard(Widget):
     def __on_draw(self):
         pyxel.blt(self.x, self.y, EDITOR_IMAGE, 208, 0, 12, 123)
 
-        play_pos = pyxel.play_pos(0)
+        index = self.play_index_var
         notes = self.get_field(0)
-        if play_pos is not None and notes:
-            note = notes[min(int(play_pos[1] * 120 / self.speed_var), len(notes) - 1)]
-        elif play_pos is None and self.note_var is not None:
+        if index is not None and notes:
+            note = notes[min(index, len(notes) - 1)]
+        elif index is None and self.note_var is not None:
             note = self.note_var
         else:
             return

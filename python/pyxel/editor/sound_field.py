@@ -36,6 +36,7 @@ _FIELD_CHARS = ("TSPN", "01234567", "NSVFHQ")
 class SoundField(Widget):
     # Variables:
     #   is_playing_var
+    #   play_index_var
     #   help_message_var
     #
     # Events:
@@ -47,6 +48,7 @@ class SoundField(Widget):
         self.get_field = parent.get_field
         self.get_field_help_message = parent.get_field_help_message
         self.copy_var("is_playing_var", parent)
+        self.copy_var("play_index_var", parent)
         self.copy_var("help_message_var", parent)
 
         self.add_event_listener("mouse_down", self.__on_mouse_down)
@@ -108,7 +110,7 @@ class SoundField(Widget):
         # Draw cursor
         cursor_y = self.field_cursor.y
         cursor_x = self.field_cursor.x
-        if self.is_playing_var or cursor_y == 0:
+        if self.play_index_var is not None or cursor_y == 0:
             pyxel.clip()
             return
 

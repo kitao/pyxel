@@ -217,9 +217,7 @@ assert pyxel.num_user_colors == 240
             assert "16 colors are reserved for the editor" in result.stderr
 
     @pytest.mark.parametrize("component", ["piano", "music", "sound"])
-    def test_audio_fields_draw_only_visible_data(self, component, monkeypatch):
-        monkeypatch.setattr(pyxel, "play_pos", lambda _ch: None)
-
+    def test_audio_fields_draw_only_visible_data(self, component):
         limit = 32 if component == "music" else 48
         draw = {
             "piano": PianoRoll._PianoRoll__on_draw,
@@ -277,6 +275,7 @@ assert pyxel.num_user_colors == 240
                     height={"piano": 123, "music": 21, "sound": 23}[component],
                     field_cursor=cursor,
                     is_playing_var=False,
+                    play_index_var=None,
                     _ch=0,
                     draw_panel=lambda *args: None,
                 )
@@ -1197,7 +1196,7 @@ class TestSoundEditor:
         assert keyboard._mouse_note == note
 
     @pytest.mark.parametrize(
-        "sec,key_y,cursor_x", [(0.20, 96, 31), (0.25, 89, 35), (0.45, 89, 35)]
+        "sec,key_y,cursor_x", [(0.2499, 96, 31), (0.25, 89, 35), (0.45, 89, 35)]
     )
     def test_playback_highlights_the_current_note(
         self, sound_editor, monkeypatch, sec, key_y, cursor_x
@@ -1205,12 +1204,33 @@ class TestSoundEditor:
         # At speed 30, C2 and E2 each last a quarter of a second.
         pyxel.sounds[0].set("c2e2", "s", "3", "n", 30)
         sound_editor.refresh_resource()
-        monkeypatch.setattr(pyxel, "play_pos", lambda ch: (0, sec))
+        channel = pyxel.Channel()
+        channel.play(pyxel.sounds[0], sec=sec)
+        monkeypatch.setattr(pyxel, "play_pos", lambda ch: channel.play_pos())
 
-        sound_editor._piano_keyboard.trigger_event("draw")
-        sound_editor._piano_roll.trigger_event("draw")
+        sound_editor.is_visible_var = True
+        sound_editor.draw_all()
         assert pyxel.pget(25, key_y) == 14
         assert pyxel.pget(cursor_x, 26) == 14
+
+    def test_playback_and_edit_cursors_switch_together(self, sound_editor, monkeypatch):
+        sound_editor.is_visible_var = True
+        sound_editor.field_cursor.move_to(0, 1, False)
+        positions = iter([(0, 0.0), None])
+        monkeypatch.setattr(pyxel, "play_pos", lambda ch: next(positions, None))
+
+        dimensions = pyxel.width, pyxel.height
+        try:
+            pyxel.resize(240, 180)
+            sound_editor.draw_all()
+            assert pyxel.pget(31, 26) == 14
+            assert pyxel.pget(31, 149) == 10
+
+            sound_editor.draw_all()
+            assert pyxel.pget(31, 26) == 7
+            assert pyxel.pget(31, 149) == 1
+        finally:
+            pyxel.resize(*dimensions)
 
     @pytest.mark.parametrize(
         "field,values,expected",

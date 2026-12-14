@@ -17,9 +17,9 @@ from .widgets.settings import WIDGET_HOLD_TIME, WIDGET_REPEAT_TIME
 
 class PianoRoll(Widget):
     # Variables:
-    #   speed_var
     #   note_var
     #   is_playing_var
+    #   play_index_var
     #   help_message_var
     #
     # Events:
@@ -35,9 +35,9 @@ class PianoRoll(Widget):
         self.add_pre_history = parent.add_pre_history
         self.add_post_history = parent.add_post_history
         self.get_field_help_message = parent.get_field_help_message
-        self.copy_var("speed_var", parent)
         self.copy_var("note_var", parent)
         self.copy_var("is_playing_var", parent)
+        self.copy_var("play_index_var", parent)
         self.copy_var("help_message_var", parent)
 
         self.add_event_listener("mouse_down", self.__on_mouse_down)
@@ -127,9 +127,9 @@ class PianoRoll(Widget):
         pyxel.clip(self.x, self.y, self.width, self.height)
 
         # Draw cursor or playback position
-        play_pos = pyxel.play_pos(0)
-        if play_pos is not None:
-            x = int(play_pos[1] * 120 / self.speed_var) * 4 + 31
+        index = self.play_index_var
+        if index is not None:
+            x = index * 4 + 31
             pyxel.rect(x, self.y, 3, self.height, PIANO_ROLL_CURSOR_PLAY_COLOR)
         elif self.field_cursor.y == 0:
             x = self.field_cursor.x * 4 + 31
