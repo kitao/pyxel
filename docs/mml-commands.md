@@ -27,7 +27,7 @@
 | `#` | Placed after a note, raises its pitch by a semitone. |
 | `+` | Placed after a note, raises its pitch by a semitone. |
 | `-` | Placed after a note, lowers its pitch by a semitone. |
-| `.` | Dotted note/rest. Placed after a note or rest, extends its length by half. Can be repeated for multiple dots. |
+| `.` | Dots after a note or rest add 1/2, 1/4, 1/8, … of its original length in turn. Each addition must be a whole number of ticks. |
 | `&` | Tie/Slur. When connecting the same pitch, it ties the notes into one. When connecting different pitches, it plays them legato (no gap). You can also specify only the length, e.g., `C4&16`. |
 | `[` | Start of repeat section. |
 | `] <count>` | End of repeat section. A positive count plays the section between `[` and `]` a total of that many times. A value of 0 or an omitted count repeats indefinitely. Nested repeats are supported. |

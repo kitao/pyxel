@@ -471,18 +471,18 @@
     {
       "cmd": ".",
       "desc": {
-        "en": "Dotted note/rest. Placed after a note or rest, extends its length by half. Can be repeated for multiple dots.",
-        "cn": "附点。写在音符或休止符后，将其长度延长一半。可以多次指定。",
-        "de": "Punktierte Note/Pause. Nach einer Note oder Pause verlängert der Punkt deren Dauer um die Hälfte. Kann für mehrfache Punktierung wiederholt werden.",
-        "es": "Nota/silencio con puntillo. Después de una nota o silencio, extiende su duración en la mitad de su valor. Se puede repetir para múltiples puntillos.",
-        "fr": "Note/silence pointé(e). Placé après une note ou un silence, prolonge sa durée de moitié. Peut être répété pour plusieurs points.",
-        "it": "Nota/pausa col punto. Dopo una nota o una pausa, ne estende la durata della metà. Può essere ripetuto per punti multipli.",
-        "ja": "付点。音や休符の後ろに記述すると、長さを 1/2 延ばす。複数指定することも可能。",
-        "ko": "점음표/점쉼표. 음이나 쉼표 뒤에 쓰면 그 길이를 절반만큼 늘립니다. 여러 번 지정할 수 있습니다.",
-        "pt": "Nota/pausa pontuada. Após uma nota ou pausa, estende sua duração pela metade. Pode ser repetido para múltiplos pontos.",
-        "ru": "Нота/пауза с точкой. После ноты или паузы удлиняет её длительность на половину. Можно повторять для нескольких точек.",
-        "tr": "Noktalı nota/sus. Nota veya sustan sonra yazıldığında süresini yarısı kadar uzatır. Birden fazla nokta için tekrarlanabilir.",
-        "uk": "Нота/пауза з крапкою. Після ноти або паузи подовжує її тривалість на половину. Можна повторювати для кількох крапок."
+        "en": "Dots after a note or rest add 1/2, 1/4, 1/8, … of its original length in turn. Each addition must be a whole number of ticks.",
+        "cn": "音符或休止符后的附点依次增加原时值的 1/2、1/4、1/8 等。每次增加的时值必须是整数个 tick。",
+        "de": "Punkte nach einer Note oder Pause fügen der Reihe nach 1/2, 1/4, 1/8, … der ursprünglichen Dauer hinzu. Jeder Zusatz muss eine ganze Anzahl von Ticks ergeben.",
+        "es": "Los puntillos tras una nota o un silencio añaden sucesivamente 1/2, 1/4, 1/8, … de la duración original. Cada incremento debe ser un número entero de ticks.",
+        "fr": "Les points après une note ou un silence ajoutent successivement 1/2, 1/4, 1/8, … de la durée initiale. Chaque ajout doit correspondre à un nombre entier de ticks.",
+        "it": "I punti dopo una nota o una pausa aggiungono in successione 1/2, 1/4, 1/8, … della durata originale. Ogni aggiunta deve corrispondere a un numero intero di tick.",
+        "ja": "付点。音符や休符の後ろに付けるたびに、元の長さの 1/2、1/4、1/8 と順に加える。加える tick 数に端数が出る付点は使えない。",
+        "ko": "음표나 쉼표 뒤에 점을 붙일 때마다 원래 길이의 1/2, 1/4, 1/8 등을 차례로 더합니다. 추가되는 tick 수는 매번 정수여야 합니다.",
+        "pt": "Os pontos após uma nota ou pausa acrescentam, em sequência, 1/2, 1/4, 1/8, … da duração original. Cada acréscimo deve corresponder a um número inteiro de ticks.",
+        "ru": "Точки после ноты или паузы по очереди добавляют 1/2, 1/4, 1/8, … исходной длительности. Каждая точка должна добавлять целое число тиков.",
+        "tr": "Nota veya sustan sonraki noktalar sırayla ilk sürenin 1/2, 1/4, 1/8, … kadarını ekler. Her seferinde tam sayıda tick eklenmelidir.",
+        "uk": "Крапки після ноти або паузи послідовно додають 1/2, 1/4, 1/8, … початкової тривалості. Кожна крапка має додавати цілу кількість тіків."
       }
     },
     {
