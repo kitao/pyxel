@@ -1,6 +1,6 @@
 #
 # Prerequisites:
-#   - git, make, cmake, rustup, python 3.11+, Node.js 22+
+#   - git, make, cmake, rustup, Python 3.11+, Node.js 22.19.0+
 #   - Windows: Git Bash
 #   - Linux: python3-pip, python3-venv, clang, libclang-dev, libsdl2-dev 2.32.10
 #

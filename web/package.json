@@ -9,15 +9,15 @@
     "deploy": "npm run deploy:check && node scripts/wrangler.mjs deploy --strict"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.1",
-    "@tailwindcss/cli": "4.3.4",
-    "axe-core": "4.14.0",
-    "prettier": "^3.9.10",
-    "wrangler": "4.158.0"
+    "@playwright/test": "1.66.0",
+    "@tailwindcss/cli": "4.3.5",
+    "axe-core": "4.14.1",
+    "prettier": "^3.10.2",
+    "wrangler": "4.173.1"
   },
   "overrides": {
-    "miniflare": {
-      "undici": "7.30.2"
+    "wrangler": {
+      "undici": "8.14.1"
     }
   }
 }
