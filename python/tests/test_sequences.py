@@ -312,6 +312,9 @@ class TestSeqSliceOperations:
         "key",
         [
             slice(-3, None),
+            slice(1, 4),
+            slice(4, 1, -1),
+            slice(4, 0, -2),
             slice(None, None, 2),
             slice(None, None, -2),
             slice(2, 2),

@@ -252,23 +252,37 @@ impl SliceBounds {
             slicelength: slicelength as usize,
         }
     }
+
+    pub(crate) fn delete<T>(self, values: &mut Vec<T>) {
+        let indices = self.indices(values.len());
+        if indices.slicelength == 0 {
+            return;
+        }
+
+        // Compact the affected range once, in storage order for either step direction.
+        let start = indices.start as usize;
+        let last = (indices.start + indices.step * (indices.slicelength - 1) as isize) as usize;
+        let range = start.min(last)..=start.max(last);
+        let step = indices.step.unsigned_abs();
+        if step == 1 {
+            values.drain(range);
+        } else {
+            let mut offset = 0_usize;
+            values
+                .extract_if(range, |_| {
+                    let remove = offset.is_multiple_of(step);
+                    offset += 1;
+                    remove
+                })
+                .for_each(drop);
+        }
+    }
 }
 
 pub(crate) struct SliceIndices {
     next: isize,
     step: isize,
     remaining: usize,
-}
-
-impl SliceIndices {
-    pub(crate) fn descending(mut self) -> Self {
-        // Remove from the end so earlier indices remain valid.
-        if self.step > 0 && self.remaining > 0 {
-            self.next += self.step * (self.remaining - 1) as isize;
-            self.step = -self.step;
-        }
-        self
-    }
 }
 
 impl Iterator for SliceIndices {
@@ -522,18 +536,7 @@ macro_rules! impl_python_sequence_write {
                 if let Ok(slice) = key.cast::<PySlice>() {
                     let bounds = $crate::utils::SliceBounds::new(slice)?;
                     self.validate()?;
-                    let indices = bounds.indices($len(&self.inner));
-                    let positions = $crate::utils::slice_indices(
-                        indices.start,
-                        indices.step,
-                        indices.slicelength,
-                    )
-                    .descending();
-
-                    let mut vec = $list_mut(&self.inner);
-                    for i in positions {
-                        std::ops::DerefMut::deref_mut(&mut vec).remove(i);
-                    }
+                    bounds.delete(&mut $list_mut(&self.inner));
                     Ok(())
                 } else {
                     let idx: isize = key.extract()?;

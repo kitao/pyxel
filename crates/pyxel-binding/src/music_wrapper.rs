@@ -177,15 +177,7 @@ impl Seqs {
     fn __delitem__<'py>(&self, _py: Python<'py>, key: &Bound<'py, PyAny>) -> PyResult<()> {
         if let Ok(slice) = key.cast::<PySlice>() {
             let bounds = crate::utils::SliceBounds::new(slice)?;
-            let mut music = self.inner_mut();
-            let indices = bounds.indices(music.seqs.len());
-            let positions =
-                crate::utils::slice_indices(indices.start, indices.step, indices.slicelength)
-                    .descending();
-
-            for i in positions {
-                music.seqs.remove(i);
-            }
+            bounds.delete(&mut self.inner_mut().seqs);
             Ok(())
         } else {
             let idx: isize = key.extract()?;
