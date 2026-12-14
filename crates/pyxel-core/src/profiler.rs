@@ -2,7 +2,7 @@ pub struct Profiler {
     measure_frame_count: u32,
     measured_frame_count: u32,
     start_time: u32,
-    total_time: u32,
+    total_time: u64,
     average_time: f32,
     average_fps: f32,
 }
@@ -42,7 +42,7 @@ impl Profiler {
 
     pub fn end(&mut self, tick_count: u32) {
         // The tick counter wraps at u32::MAX (~49.7 days); wrapping_sub keeps the delta correct.
-        self.total_time += tick_count.wrapping_sub(self.start_time);
+        self.total_time += u64::from(tick_count.wrapping_sub(self.start_time));
         self.measured_frame_count += 1;
 
         if self.measured_frame_count >= self.measure_frame_count {
@@ -124,6 +124,16 @@ mod tests {
         p.end(100);
         assert_eq!(p.average_time(), 0.0);
         assert_eq!(p.average_fps(), f32::INFINITY);
+    }
+
+    #[test]
+    fn test_average_spans_a_full_tick_cycle() {
+        let mut p = Profiler::new(2);
+        p.start(0);
+        p.end(1 << 31);
+        p.start(1 << 31);
+        p.end(0);
+        assert_eq!(p.average_time(), (1_u32 << 31) as f32);
     }
 
     #[test]
