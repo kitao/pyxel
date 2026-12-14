@@ -267,8 +267,8 @@ class TestTilemapIO:
         tm = pyxel.Tilemap.from_tmx(str(assets_dir / "urban_rpg.tmx"), 0)
         assert tm.width == 58
         assert tm.height == 32
-        has_nonzero = any(tm.pget(x, 0) != (0, 0) for x in range(tm.width))
-        assert has_nonzero
+        # The last tile on the first row is GID 1896 in a 54-column tileset.
+        assert tm.pget(57, 0) == (5, 35)
 
     def test_from_tmx_masks_tile_flip_flags(self, tmp_path):
         # 2147483650 combines the horizontal flip bit (1 << 31) with tile GID 2.
@@ -394,8 +394,8 @@ class TestTilemapIO:
     def test_load_tmx(self, assets_dir):
         tm = pyxel.Tilemap(32, 32, 0)
         tm.load(0, 0, str(assets_dir / "urban_rpg.tmx"), 0)
-        has_nonzero = any(tm.pget(x, 0) != (0, 0) for x in range(32))
-        assert has_nonzero
+        # The cropped first row ends at GID 490 in a 54-column tileset.
+        assert tm.pget(31, 0) == (3, 9)
 
 
 class TestTilemapDataPtr:
