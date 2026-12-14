@@ -71,6 +71,18 @@ class TestDrawingState:
 
 
 class TestBlt:
+    def test_index_conversion_precedes_drawing(self):
+        target = pyxel.Image(2, 1)
+        pyxel.images[0].pset(0, 0, 7)
+
+        class Source:
+            def __index__(self):
+                target.cls(3)
+                return 0
+
+        target.blt(0, 0, Source(), 0, 0, 1, 1)
+        assert [target.pget(x, 0) for x in range(2)] == [7, 3]
+
     def test_blt_with_scale(self):
         pyxel.cls(0)
         pyxel.images[0].cls(0)

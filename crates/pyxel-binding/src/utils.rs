@@ -139,19 +139,30 @@ pub(crate) fn from_list_arg<'py>(
     ));
 }
 
+// Avoid creating and discarding a TypeError for every draw with an image or
+// tilemap. Keep the index protocol first, including for user-defined objects.
+pub(crate) fn extract_index(value: &Bound<'_, PyAny>) -> Option<u32> {
+    // The bound reference keeps the object alive while checking its type slot.
+    if unsafe { pyo3::ffi::PyIndex_Check(value.as_ptr()) } == 0 {
+        return None;
+    }
+    value.extract().ok()
+}
+
 // Extraction may invoke Python code; matched branches must revalidate
 // resource indices that conversion could invalidate.
 macro_rules! cast_pyany {
-    ($value:ident, $expected:literal, $(($type:ty, $block:block)),*) => {
+    ($value:ident, $expected:literal, (u32, $index:block), $(($type:ty, $block:block)),+) => {
         {
             loop {
+                if let Some($value) = $crate::utils::extract_index($value.as_any()) {
+                    break $index;
+                }
                 $(
-                    let any_ref: &pyo3::Bound<'_, pyo3::PyAny> = $value.as_any();
-                    let borrowed: pyo3::Borrowed<'_, '_, pyo3::PyAny> = any_ref.into();
-                    if let Ok($value) = <$type>::extract(borrowed) {
+                    if let Ok($value) = $value.extract::<$type>() {
                         break $block;
                     }
-                )*
+                )+
                 python_type_error!($expected);
             }
         }
