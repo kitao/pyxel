@@ -1,8 +1,9 @@
 use std::f32::consts::PI;
 use std::mem::swap;
-use std::ops::RangeInclusive;
+use std::ops::Range;
 
 use crate::rect_area::RectArea;
+use crate::settings::MAX_COLORS;
 use crate::utils::{f32_to_i32, f32_to_u32};
 
 // Bias curve intersections outward before rounding to pixel coordinates.
@@ -15,6 +16,8 @@ const DITHERING_MATRIX: [[f32; 4]; 4] = [
     [3.0 / 16.0, 11.0 / 16.0, 1.0 / 16.0, 9.0 / 16.0],
     [15.0 / 16.0, 7.0 / 16.0, 13.0 / 16.0, 5.0 / 16.0],
 ];
+
+pub(crate) type Palette<T> = [T; MAX_COLORS as usize];
 
 pub trait ToIndex {
     fn to_index(&self) -> usize;
@@ -475,8 +478,7 @@ impl<T: Copy + PartialEq + Default + ToIndex> Canvas<T> {
 
     // Blit operations
 
-    // In all three blit paths, None snapshots the destination after clipping
-    // to preserve original pixels during overlapping self draws.
+    // None means a self-blit. Overlapping reads must see the original pixels.
     pub fn blit(
         &mut self,
         x: f32,
@@ -487,7 +489,7 @@ impl<T: Copy + PartialEq + Default + ToIndex> Canvas<T> {
         width: f32,
         height: f32,
         transparent: Option<T>,
-        palette: Option<&[T]>,
+        palette: Option<&Palette<T>>,
     ) {
         let Some(x) = f32_to_i32(x).checked_sub(self.camera_x) else {
             return;
@@ -529,93 +531,69 @@ impl<T: Copy + PartialEq + Default + ToIndex> Canvas<T> {
         }
 
         let dst_w = self.width() as usize;
-        let width_usize = width as usize;
-        let mut snapshot;
-        let (src_data, src_w) = if let Some(canvas) = canvas {
-            let stride = canvas.width() as usize;
-            let start = src_y as usize * stride + src_x as usize;
-            (&canvas.data[start..], stride)
-        } else {
-            // Copy the clipped source before overlapping writes can change it.
-            snapshot = Vec::with_capacity(width_usize * height as usize);
-            for yi in 0..height as usize {
-                let start = (src_y as usize + yi) * dst_w + src_x as usize;
-                snapshot.extend_from_slice(&self.data[start..start + width_usize]);
-            }
-            (snapshot.as_slice(), width_usize)
-        };
-
-        macro_rules! copy_row {
-            (slice: $dst:expr, $src:expr) => {
-                if transparent.is_none() && palette.is_none() {
-                    $dst.copy_from_slice($src);
+        let src_w = canvas.unwrap_or(self).width() as usize;
+        let src_start = src_y as usize * src_w + src_x as usize;
+        let dst_start = dst_y as usize * dst_w + dst_x as usize;
+        let alpha = self.alpha;
+        let direct = alpha >= 1.0 && transparent.is_none() && palette.is_none();
+        if direct && sign_x == 1 && sign_y == 1 {
+            let width = width as usize;
+            let height = height as usize;
+            if width == dst_w && width == src_w {
+                let len = dst_w * height;
+                if let Some(src) = canvas {
+                    self.data[dst_start..dst_start + len]
+                        .copy_from_slice(&src.data[src_start..src_start + len]);
                 } else {
-                    for i in 0..$dst.len() {
-                        if let Some(val) = Self::apply_pixel($src[i], transparent, palette) {
-                            $dst[i] = val;
-                        }
-                    }
+                    self.data.copy_within(src_start..src_start + len, dst_start);
                 }
-            };
-            (rev: $dst:expr, $src_row:expr, $start:expr) => {
-                if transparent.is_none() && palette.is_none() {
-                    for i in 0..$dst.len() {
-                        $dst[i] = $src_row[$start - i];
-                    }
-                } else {
-                    for i in 0..$dst.len() {
-                        if let Some(val) =
-                            Self::apply_pixel($src_row[$start - i], transparent, palette)
-                        {
-                            $dst[i] = val;
-                        }
-                    }
+            } else if let Some(src) = canvas {
+                for (dst, src) in self.data[dst_start..]
+                    .chunks_mut(dst_w)
+                    .zip(src.data[src_start..].chunks(src_w))
+                    .take(height)
+                {
+                    dst[..width].copy_from_slice(&src[..width]);
                 }
-            };
-        }
-
-        // Fast path: no flip, full alpha
-        if sign_x == 1 && sign_y == 1 && self.alpha >= 1.0 {
-            for yi in 0..height as usize {
-                let di = dst_w * (dst_y as usize + yi) + dst_x as usize;
-                let si = src_w * yi;
-                let dst = &mut self.data[di..di + width_usize];
-                let src = &src_data[si..si + width_usize];
-                copy_row!(slice: dst, src);
-            }
-            return;
-        }
-
-        // Flip-only path: no dithering, row-level operations
-        if self.alpha >= 1.0 {
-            for yi in 0..height {
-                let sy = (sign_y * yi + offset_y) as usize;
-                let di_base = dst_w * (dst_y + yi) as usize + dst_x as usize;
-                let dst = &mut self.data[di_base..di_base + width_usize];
-                let si = src_w * sy;
-                let src = &src_data[si..si + width_usize];
-                if sign_x == 1 {
-                    // Y-flip only: source row is contiguous
-                    copy_row!(slice: dst, src);
-                } else {
-                    // X-flip: reverse pixel order within row
-                    copy_row!(rev: dst, src, offset_x as usize);
+            } else {
+                // Start at the bottom when moving down. copy_within handles
+                // horizontal overlap within each row.
+                for i in 0..height {
+                    let y = if dst_y > src_y { height - 1 - i } else { i };
+                    let offset = y * dst_w;
+                    let start = src_start + offset;
+                    self.data
+                        .copy_within(start..start + width, dst_start + offset);
                 }
             }
             return;
         }
 
-        // General path: dithering
-        for yi in 0..height {
-            for xi in 0..width {
-                let value_x = (sign_x * xi + offset_x) as usize;
-                let value_y = (sign_y * yi + offset_y) as usize;
-                let value = src_data[value_y * src_w + value_x];
-                if let Some(value) = Self::apply_pixel(value, transparent, palette) {
-                    self.write_data((dst_x + xi) as usize, (dst_y + yi) as usize, value);
+        let x2 = dst_x + (width - 1);
+        let y2 = dst_y + (height - 1);
+        self.blit_rows(canvas, dst_x, dst_y, x2, y2, |src, y, dst| {
+            let sy = (sign_y * (y - dst_y) + offset_y) as usize;
+            let start = src_start + sy * src_w;
+            let src = &src.data[start..start + width as usize];
+            if alpha < 1.0 {
+                // Each dither threshold repeats every four pixels.
+                for offset in 0..width.min(4) {
+                    if !passes_dither(alpha, dst_x + offset, y) {
+                        continue;
+                    }
+                    for i in (offset..width).step_by(4) {
+                        let value = src[(sign_x * i + offset_x) as usize];
+                        if let Some(value) = Self::apply_pixel(value, transparent, palette) {
+                            dst[i as usize] = value;
+                        }
+                    }
                 }
+            } else if sign_x == 1 {
+                Self::copy_row(dst, src, transparent, palette);
+            } else {
+                Self::map_row(dst, src.iter().rev().copied(), transparent, palette);
             }
-        }
+        });
     }
 
     pub fn blit_with_transform(
@@ -628,7 +606,7 @@ impl<T: Copy + PartialEq + Default + ToIndex> Canvas<T> {
         width: f32,
         height: f32,
         transparent: Option<T>,
-        palette: Option<&[T]>,
+        palette: Option<&Palette<T>>,
         rotate: f32,
         scale: f32,
     ) {
@@ -650,84 +628,21 @@ impl<T: Copy + PartialEq + Default + ToIndex> Canvas<T> {
 
         let canvas_area = RectArea::new(proj.src_x, proj.src_y, proj.width, proj.height)
             .intersection(canvas.unwrap_or(self).self_rect);
-        if canvas_area.is_empty() || proj.x1 > proj.x2 || proj.y1 > proj.y2 {
-            return;
-        }
-        if self.alpha <= 0.0 || self.alpha.is_nan() {
+        if canvas_area.is_empty() {
             return;
         }
 
-        let snapshot;
-        let canvas = if let Some(canvas) = canvas {
-            canvas
-        } else {
-            snapshot = self.clone();
-            &snapshot
+        let sample = |src: &Self, x, y| {
+            if x < canvas_area.left()
+                || x > canvas_area.right()
+                || y < canvas_area.top()
+                || y > canvas_area.bottom()
+            {
+                return None;
+            }
+            Some(src.read_data(x as usize, y as usize))
         };
-        let (step_sx, step_sy) = proj.src_step_per_x();
-
-        // Fast path: no dithering
-        if self.alpha >= 1.0 {
-            let dst_w = self.width() as usize;
-            let src_w = canvas.width() as usize;
-            let ca_l = canvas_area.left();
-            let ca_r = canvas_area.right();
-            let ca_t = canvas_area.top();
-            let ca_b = canvas_area.bottom();
-
-            macro_rules! scan {
-                (|$val:ident, $di:ident| $body:expr) => {
-                    for yi in proj.y1..=proj.y2 {
-                        let di_row = dst_w * yi as usize;
-                        for (pixels, mut sx, mut sy) in proj.src_blocks(yi) {
-                            for xi in pixels {
-                                let vx = f32_to_i32(sx);
-                                let vy = f32_to_i32(sy);
-                                sx += step_sx;
-                                sy += step_sy;
-                                if vx >= ca_l && vx <= ca_r && vy >= ca_t && vy <= ca_b {
-                                    let $val = canvas.data[src_w * vy as usize + vx as usize];
-                                    let $di = di_row + xi as usize;
-                                    $body
-                                }
-                            }
-                        }
-                    }
-                };
-            }
-
-            match (transparent, palette) {
-                (None, None) => scan!(|val, di| {
-                    self.data[di] = val;
-                }),
-                _ => scan!(|val, di| {
-                    if let Some(v) = Self::apply_pixel(val, transparent, palette) {
-                        self.data[di] = v;
-                    }
-                }),
-            }
-            return;
-        }
-
-        // Dithering path
-        for yi in proj.y1..=proj.y2 {
-            for (pixels, mut sx, mut sy) in proj.src_blocks(yi) {
-                for xi in pixels {
-                    let vx = f32_to_i32(sx);
-                    let vy = f32_to_i32(sy);
-                    sx += step_sx;
-                    sy += step_sy;
-                    if !canvas_area.contains(vx, vy) {
-                        continue;
-                    }
-
-                    let value = canvas.read_data(vx as usize, vy as usize);
-                    if let Some(value) = Self::apply_pixel(value, transparent, palette) {
-                        self.write_data(xi as usize, yi as usize, value);
-                    }
-                }
-            }
-        }
+        proj.draw(self, canvas, transparent, palette, sample);
     }
 
     pub fn blit_perspective(
@@ -741,7 +656,7 @@ impl<T: Copy + PartialEq + Default + ToIndex> Canvas<T> {
         rot: (f32, f32, f32),
         fov: Option<f32>,
         transparent: Option<T>,
-        palette: Option<&[T]>,
+        palette: Option<&Palette<T>>,
     ) {
         let Some(proj) = PerspectiveProjection::new(
             x,
@@ -757,112 +672,114 @@ impl<T: Copy + PartialEq + Default + ToIndex> Canvas<T> {
             return;
         };
 
-        let x1 = proj.dst_x.max(self.clip_rect.left());
-        let x2 = proj
-            .dst_x
-            .saturating_add(proj.w - 1)
-            .min(self.clip_rect.right());
-        let y1 = proj.dst_y.max(self.clip_rect.top());
-        let y2 = proj
-            .dst_y
-            .saturating_add(proj.h - 1)
-            .min(self.clip_rect.bottom());
-        if x1 > x2 || y1 > y2 {
-            return;
-        }
-        if self.alpha <= 0.0 || self.alpha.is_nan() {
-            return;
-        }
-
-        let snapshot;
-        let canvas = if let Some(canvas) = canvas {
-            canvas
-        } else {
-            snapshot = self.clone();
-            &snapshot
+        let sample = |src: &Self, x: i32, y: i32| {
+            if x as u32 >= src.width() || y as u32 >= src.height() {
+                return None;
+            }
+            Some(src.read_data(x as usize, y as usize))
         };
-        let src_w = canvas.width() as i32;
-        let src_h = canvas.height() as i32;
-        let (wx_step, wy_step, wz_step) = proj.world_step_per_x();
-
-        // Fast path: no dithering
-        if self.alpha >= 1.0 {
-            let dst_w = self.width() as usize;
-            let src_wu = src_w as usize;
-
-            macro_rules! scan {
-                (|$val:ident, $di:ident| $body:expr) => {
-                    for yi in y1..=y2 {
-                        let di_row = dst_w * yi as usize;
-                        for (pixels, mut wx, mut wy, mut wz) in proj.world_blocks(x1, x2, yi) {
-                            for xi in pixels {
-                                if wz.abs() >= f32::EPSILON {
-                                    let t = -proj.cam_z / wz;
-                                    if t > 0.0 {
-                                        let sxi = f32_to_i32(proj.cam_x + t * wx);
-                                        let syi = f32_to_i32(proj.cam_y + t * wy);
-                                        if sxi >= 0 && sxi < src_w && syi >= 0 && syi < src_h {
-                                            let $val =
-                                                canvas.data[src_wu * syi as usize + sxi as usize];
-                                            let $di = di_row + xi as usize;
-                                            $body
-                                        }
-                                    }
-                                }
-
-                                wx += wx_step;
-                                wy += wy_step;
-                                wz += wz_step;
-                            }
-                        }
-                    }
-                };
-            }
-
-            match (transparent, palette) {
-                (None, None) => scan!(|val, di| {
-                    self.data[di] = val;
-                }),
-                _ => scan!(|val, di| {
-                    if let Some(v) = Self::apply_pixel(val, transparent, palette) {
-                        self.data[di] = v;
-                    }
-                }),
-            }
-            return;
-        }
-
-        // Dithering path
-        for yi in y1..=y2 {
-            for (pixels, mut wx, mut wy, mut wz) in proj.world_blocks(x1, x2, yi) {
-                for xi in pixels {
-                    if wz.abs() >= f32::EPSILON {
-                        let t = -proj.cam_z / wz;
-                        if t > 0.0 {
-                            let src_xi = f32_to_i32(proj.cam_x + t * wx);
-                            let src_yi = f32_to_i32(proj.cam_y + t * wy);
-                            if src_xi >= 0 && src_xi < src_w && src_yi >= 0 && src_yi < src_h {
-                                let value = canvas.read_data(src_xi as usize, src_yi as usize);
-                                if let Some(value) = Self::apply_pixel(value, transparent, palette)
-                                {
-                                    self.write_data(xi as usize, yi as usize, value);
-                                }
-                            }
-                        }
-                    }
-
-                    wx += wx_step;
-                    wy += wy_step;
-                    wz += wz_step;
-                }
-            }
-        }
+        proj.draw(self, canvas, transparent, palette, sample);
     }
 
     // Internal helpers
 
     #[inline]
-    fn apply_pixel(src: T, transparent: Option<T>, palette: Option<&[T]>) -> Option<T> {
+    pub(crate) fn blit_rows(
+        &mut self,
+        source: Option<&Self>,
+        x1: i32,
+        y1: i32,
+        x2: i32,
+        y2: i32,
+        mut draw: impl FnMut(&Self, i32, &mut [T]),
+    ) {
+        if x1 > x2 || y1 > y2 || self.alpha <= 0.0 || self.alpha.is_nan() {
+            return;
+        }
+
+        let stride = self.width() as usize;
+        let width = (x2 - x1) as usize + 1;
+        let rows = y1 as usize..y2 as usize + 1;
+        let row = |y: usize| {
+            let start = y * stride + x1 as usize;
+            start..start + width
+        };
+        if let Some(src) = source {
+            for y in rows {
+                draw(src, y as i32, &mut self.data[row(y)]);
+            }
+            return;
+        }
+
+        // Self-blits may sample anywhere. Stage only the clipped destination so
+        // every read sees the original pixels, including across overlapping rows.
+        let mut pixels = Vec::with_capacity(width * rows.len());
+        for y in rows.clone() {
+            let start = pixels.len();
+            pixels.extend_from_slice(&self.data[row(y)]);
+            draw(self, y as i32, &mut pixels[start..]);
+        }
+        for (y, values) in rows.zip(pixels.chunks_exact(width)) {
+            self.data[row(y)].copy_from_slice(values);
+        }
+    }
+
+    #[inline]
+    pub(crate) fn copy_row(
+        dst: &mut [T],
+        src: &[T],
+        transparent: Option<T>,
+        palette: Option<&Palette<T>>,
+    ) {
+        if transparent.is_none() && palette.is_none() {
+            dst.copy_from_slice(src);
+        } else {
+            Self::map_row(dst, src.iter().copied(), transparent, palette);
+        }
+    }
+
+    #[inline]
+    fn map_row(
+        dst: &mut [T],
+        src: impl Iterator<Item = T>,
+        transparent: Option<T>,
+        palette: Option<&Palette<T>>,
+    ) {
+        let pixels = dst.iter_mut().zip(src);
+        match (transparent, palette) {
+            (None, None) => {
+                for (out, value) in pixels {
+                    *out = value;
+                }
+            }
+            (Some(key), None) => {
+                for (out, value) in pixels {
+                    if value != key {
+                        *out = value;
+                    }
+                }
+            }
+            (None, Some(palette)) => {
+                for (out, value) in pixels {
+                    *out = palette[value.to_index()];
+                }
+            }
+            (Some(key), Some(palette)) => {
+                for (out, value) in pixels {
+                    if value != key {
+                        *out = palette[value.to_index()];
+                    }
+                }
+            }
+        }
+    }
+
+    #[inline]
+    pub(crate) fn apply_pixel(
+        src: T,
+        transparent: Option<T>,
+        palette: Option<&Palette<T>>,
+    ) -> Option<T> {
         if transparent.is_some_and(|tkey| src == tkey) {
             return None;
         }
@@ -1250,14 +1167,18 @@ impl<T: Copy + PartialEq + Default + ToIndex> Canvas<T> {
     }
 
     pub(crate) fn should_write(&self, x: i32, y: i32) -> bool {
-        if self.alpha >= 1.0 {
-            return true;
-        }
-        if self.alpha <= 0.0 {
-            return false;
-        }
-        self.alpha > DITHERING_MATRIX[(y & 3) as usize][(x & 3) as usize]
+        passes_dither(self.alpha, x, y)
     }
+}
+
+pub(crate) fn passes_dither(alpha: f32, x: i32, y: i32) -> bool {
+    if alpha >= 1.0 {
+        return true;
+    }
+    if alpha <= 0.0 {
+        return false;
+    }
+    alpha > DITHERING_MATRIX[(y & 3) as usize][(x & 3) as usize]
 }
 
 pub(crate) struct CopyArea {
@@ -1335,16 +1256,21 @@ impl CopyArea {
     }
 }
 
+const SAMPLE_BLOCK_WIDTH: usize = 32;
+
 // Start each block at the same pixel with or without clipping. This bounds
 // the work needed to reproduce rounding at the first visible sample.
-fn sample_blocks(row_x: i32, x1: i32, x2: i32) -> impl Iterator<Item = (i32, RangeInclusive<i32>)> {
-    const BLOCK_WIDTH: i32 = 32;
-    let first = x1 - (x1 - row_x) % BLOCK_WIDTH;
-    (first..=x2)
-        .step_by(BLOCK_WIDTH as usize)
+fn first_sample_x(row_x: i32, x1: i32) -> i32 {
+    x1 - (x1 - row_x) % SAMPLE_BLOCK_WIDTH as i32
+}
+
+fn sample_blocks(first: i32, x1: i32, x2: i32) -> impl Iterator<Item = (i32, Range<usize>)> {
+    let stop = x2 as usize + 1;
+    (first as usize..stop)
+        .step_by(SAMPLE_BLOCK_WIDTH)
         .map(move |anchor| {
-            let end = x2.min(anchor.saturating_add(BLOCK_WIDTH - 1));
-            (anchor, anchor.max(x1)..=end)
+            let pixels = anchor.max(x1 as usize)..stop.min(anchor + SAMPLE_BLOCK_WIDTH);
+            (anchor as i32, pixels)
         })
 }
 
@@ -1358,16 +1284,16 @@ pub(crate) struct TransformProjection {
     cos_s: f32,
     sin_s: f32,
 
-    pub(crate) src_x: i32,
-    pub(crate) src_y: i32,
+    src_x: i32,
+    src_y: i32,
     pub(crate) width: u32,
     pub(crate) height: u32,
 
     row_x: i32,
-    pub(crate) x1: i32,
-    pub(crate) x2: i32,
-    pub(crate) y1: i32,
-    pub(crate) y2: i32,
+    x1: i32,
+    x2: i32,
+    y1: i32,
+    y2: i32,
 }
 
 impl TransformProjection {
@@ -1438,22 +1364,59 @@ impl TransformProjection {
         })
     }
 
-    // Per-pixel step values (constant for all xi, yi)
-    pub(crate) fn src_step_per_x(&self) -> (f32, f32) {
+    pub(crate) fn draw<T: Copy + PartialEq + Default + ToIndex>(
+        &self,
+        dst: &mut Canvas<T>,
+        src: Option<&Canvas<T>>,
+        transparent: Option<T>,
+        palette: Option<&Palette<T>>,
+        sample: impl Fn(&Canvas<T>, i32, i32) -> Option<T>,
+    ) {
+        if dst.alpha >= 1.0 && transparent.is_none() && palette.is_none() {
+            self.draw_rows::<_, false>(dst, src, sample);
+        } else {
+            self.draw_rows::<_, true>(dst, src, |canvas, x, y| {
+                Canvas::apply_pixel(sample(canvas, x, y)?, transparent, palette)
+            });
+        }
+    }
+
+    fn draw_rows<T: Copy + PartialEq + Default + ToIndex, const CHECK_ALPHA: bool>(
+        &self,
+        dst: &mut Canvas<T>,
+        src: Option<&Canvas<T>>,
+        sample: impl Fn(&Canvas<T>, i32, i32) -> Option<T>,
+    ) {
+        let alpha = dst.alpha;
+        let (dx, dy) = self.src_step_per_x();
+        dst.blit_rows(src, self.x1, self.y1, self.x2, self.y2, |source, y, row| {
+            for (pixels, mut sx, mut sy) in self.src_blocks(y) {
+                for x in pixels {
+                    if !CHECK_ALPHA || passes_dither(alpha, x as i32, y) {
+                        if let Some(value) = sample(source, f32_to_i32(sx), f32_to_i32(sy)) {
+                            row[x - self.x1 as usize] = value;
+                        }
+                    }
+                    sx += dx;
+                    sy += dy;
+                }
+            }
+        });
+    }
+
+    fn src_step_per_x(&self) -> (f32, f32) {
         (self.sign_x * self.cos_s, self.sign_x * self.sin_s)
     }
 
-    pub(crate) fn src_blocks(
-        &self,
-        yi: i32,
-    ) -> impl Iterator<Item = (RangeInclusive<i32>, f32, f32)> + '_ {
+    fn src_blocks(&self, yi: i32) -> impl Iterator<Item = (Range<usize>, f32, f32)> + '_ {
         let oy = (yi as f32 - self.dst_cy) * self.sign_y;
         let (dx, dy) = self.src_step_per_x();
-        sample_blocks(self.row_x, self.x1, self.x2).map(move |(anchor, pixels)| {
+        let first = first_sample_x(self.row_x, self.x1);
+        sample_blocks(first, self.x1, self.x2).map(move |(anchor, pixels)| {
             let ox = (anchor as f32 - self.dst_cx) * self.sign_x;
             let mut sx = self.src_cx + ox * self.cos_s - oy * self.sin_s;
             let mut sy = self.src_cy + ox * self.sin_s + oy * self.cos_s;
-            for _ in anchor..*pixels.start() {
+            for _ in anchor as usize..pixels.start {
                 sx += dx;
                 sy += dy;
             }
@@ -1463,9 +1426,9 @@ impl TransformProjection {
 }
 
 pub(crate) struct PerspectiveProjection {
-    pub(crate) cam_x: f32,
-    pub(crate) cam_y: f32,
-    pub(crate) cam_z: f32,
+    cam_x: f32,
+    cam_y: f32,
+    cam_z: f32,
 
     r00: f32,
     r01: f32,
@@ -1483,10 +1446,10 @@ pub(crate) struct PerspectiveProjection {
     half_width: f32,
     half_height: f32,
 
-    pub(crate) dst_x: i32,
-    pub(crate) dst_y: i32,
-    pub(crate) w: i32,
-    pub(crate) h: i32,
+    dst_x: i32,
+    dst_y: i32,
+    w: i32,
+    h: i32,
 }
 
 impl PerspectiveProjection {
@@ -1554,8 +1517,87 @@ impl PerspectiveProjection {
         })
     }
 
-    // Per-pixel step values (constant for all xi, yi)
-    pub(crate) fn world_step_per_x(&self) -> (f32, f32, f32) {
+    pub(crate) fn draw<T: Copy + PartialEq + Default + ToIndex>(
+        &self,
+        dst: &mut Canvas<T>,
+        src: Option<&Canvas<T>>,
+        transparent: Option<T>,
+        palette: Option<&Palette<T>>,
+        sample: impl Fn(&Canvas<T>, i32, i32) -> Option<T>,
+    ) {
+        if dst.alpha >= 1.0 && transparent.is_none() && palette.is_none() {
+            self.draw_rows::<_, false>(dst, src, sample);
+        } else {
+            self.draw_rows::<_, true>(dst, src, |canvas, x, y| {
+                Canvas::apply_pixel(sample(canvas, x, y)?, transparent, palette)
+            });
+        }
+    }
+
+    fn draw_rows<T: Copy + PartialEq + Default + ToIndex, const CHECK_ALPHA: bool>(
+        &self,
+        dst: &mut Canvas<T>,
+        src: Option<&Canvas<T>>,
+        sample: impl Fn(&Canvas<T>, i32, i32) -> Option<T>,
+    ) {
+        let alpha = dst.alpha;
+        let x1 = self.dst_x.max(dst.clip_rect.left());
+        let x2 = self
+            .dst_x
+            .saturating_add(self.w - 1)
+            .min(dst.clip_rect.right());
+        let y1 = self.dst_y.max(dst.clip_rect.top());
+        let y2 = self
+            .dst_y
+            .saturating_add(self.h - 1)
+            .min(dst.clip_rect.bottom());
+
+        // The first block is shared by every row and often covers the whole draw.
+        let (dx, dy, dz) = self.world_step_per_x();
+        let first = first_sample_x(self.dst_x.max(0), x1);
+        let first_view = self.view_x(first);
+        dst.blit_rows(src, x1, y1, x2, y2, |source, y, row| {
+            let ndc_y = ((y - self.dst_y) as f32 + 0.5 - self.half_height) / self.half_height;
+            let vy = -ndc_y * self.tan_hfov;
+            for (anchor, pixels) in sample_blocks(first, x1, x2) {
+                let (vx_cos, vx_sin) = if anchor == first {
+                    first_view
+                } else {
+                    self.view_x(anchor)
+                };
+                let vx2 = vx_cos + vy * self.sin_z;
+                let vy2 = vx_sin + vy * self.cos_z;
+                let mut wx = self.r00 * vx2 + self.r01 * vy2 - self.r02;
+                let mut wy = self.r10 * vx2 + self.r11 * vy2 - self.r12;
+                let mut wz = self.r21 * vy2 - self.r22;
+
+                for _ in anchor as usize..pixels.start {
+                    wx += dx;
+                    wy += dy;
+                    wz += dz;
+                }
+                for x in pixels {
+                    if wz.abs() >= f32::EPSILON
+                        && (!CHECK_ALPHA || passes_dither(alpha, x as i32, y))
+                    {
+                        let t = -self.cam_z / wz;
+                        if t > 0.0 {
+                            let sx = f32_to_i32(self.cam_x + t * wx);
+                            let sy = f32_to_i32(self.cam_y + t * wy);
+                            if let Some(value) = sample(source, sx, sy) {
+                                row[x - x1 as usize] = value;
+                            }
+                        }
+                    }
+                    wx += dx;
+                    wy += dy;
+                    wz += dz;
+                }
+            }
+        });
+    }
+
+    fn world_step_per_x(&self) -> (f32, f32, f32) {
         let vx_step = self.tan_hfov * self.aspect / self.half_width;
         let vx2_step = vx_step * self.cos_z;
         let vy2_step = -vx_step * self.sin_z;
@@ -1565,30 +1607,11 @@ impl PerspectiveProjection {
         (wx_step, wy_step, wz_step)
     }
 
-    pub(crate) fn world_blocks(
-        &self,
-        x1: i32,
-        x2: i32,
-        yi: i32,
-    ) -> impl Iterator<Item = (RangeInclusive<i32>, f32, f32, f32)> + '_ {
-        let ndc_y = ((yi - self.dst_y) as f32 + 0.5 - self.half_height) / self.half_height;
-        let vy = -ndc_y * self.tan_hfov;
-        let (dx, dy, dz) = self.world_step_per_x();
-        sample_blocks(self.dst_x.max(0), x1, x2).map(move |(anchor, pixels)| {
-            let ndc_x = ((anchor - self.dst_x) as f32 + 0.5 - self.half_width) / self.half_width;
-            let vx = ndc_x * self.tan_hfov * self.aspect;
-            let vx2 = vx * self.cos_z + vy * self.sin_z;
-            let vy2 = -vx * self.sin_z + vy * self.cos_z;
-            let mut wx = self.r00 * vx2 + self.r01 * vy2 - self.r02;
-            let mut wy = self.r10 * vx2 + self.r11 * vy2 - self.r12;
-            let mut wz = self.r21 * vy2 - self.r22;
-            for _ in anchor..*pixels.start() {
-                wx += dx;
-                wy += dy;
-                wz += dz;
-            }
-            (pixels, wx, wy, wz)
-        })
+    fn view_x(&self, anchor: i32) -> (f32, f32) {
+        let x = (i64::from(anchor) - i64::from(self.dst_x)) as f32;
+        let ndc_x = (x + 0.5 - self.half_width) / self.half_width;
+        let vx = ndc_x * self.tan_hfov * self.aspect;
+        (vx * self.cos_z, -vx * self.sin_z)
     }
 }
 
@@ -1596,6 +1619,20 @@ impl PerspectiveProjection {
 mod tests {
     use super::*;
     use crate::image::Color;
+
+    #[test]
+    fn test_sample_blocks_preserve_anchor_and_last_pixel() {
+        let end = i32::MAX as usize;
+        let first = first_sample_x(i32::MAX - 33, i32::MAX - 2);
+        let blocks = sample_blocks(first, i32::MAX - 2, i32::MAX);
+        assert_eq!(
+            blocks.collect::<Vec<_>>(),
+            [
+                (i32::MAX - 33, end - 2..end - 1),
+                (i32::MAX - 1, end - 1..end + 1)
+            ]
+        );
+    }
 
     // CopyArea clipping
 

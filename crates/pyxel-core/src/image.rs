@@ -6,7 +6,9 @@ use std::{array, ptr};
 
 use image::imageops;
 
-use crate::canvas::{Canvas, CopyArea, PerspectiveProjection, ToIndex, TransformProjection};
+use crate::canvas::{
+    passes_dither, Canvas, CopyArea, Palette, PerspectiveProjection, ToIndex, TransformProjection,
+};
 use crate::font::RcFont;
 use crate::rect_area::RectArea;
 use crate::settings::{
@@ -25,7 +27,7 @@ macro_rules! palette_opt {
         if $self.palette_is_identity {
             None
         } else {
-            Some(&$self.palette[..])
+            Some(&$self.palette)
         }
     };
 }
@@ -34,7 +36,7 @@ macro_rules! palette_opt {
 pub struct Image {
     pub(crate) outline_buffer: crate::cube::outline_buffer::OutlineBuffer,
     pub(crate) canvas: Canvas<Color>,
-    pub(crate) palette: [Color; MAX_COLORS as usize],
+    pub(crate) palette: Palette<Color>,
     pub(crate) palette_is_identity: bool,
 }
 
@@ -530,117 +532,95 @@ impl Image {
         } else {
             Some(rc_ref!(resolved))
         };
-        if self.canvas.alpha <= 0.0 || self.canvas.alpha.is_nan() {
-            return;
-        }
-
-        // Snapshot aliased pixels only after ruling out an empty draw.
-        let copied_canvas;
-        let image_canvas = if let Some(image) = &borrowed {
-            &image.canvas
-        } else {
-            copied_canvas = self.canvas.clone();
-            &copied_canvas
-        };
+        let source = borrowed.as_ref().map(|image| &image.canvas);
         let tile_size = TILE_SIZE as i32;
-        let img_w = image_canvas.width() as usize;
-        let img_h = image_canvas.height() as usize;
-
-        // Fast path: no flip, full alpha
         let palette = palette_opt!(self);
-        if sign_x == 1 && sign_y == 1 && self.canvas.alpha >= 1.0 {
-            let dst_w = self.canvas.width() as usize;
-            for yi in 0..height {
-                let tilemap_y = src_y + yi;
-                let tile_y = (tilemap_y >> TILE_SHIFT) as usize;
-                let pixel_y = (tilemap_y & TILE_MASK) as usize;
-                let dst_row = dst_w * (dst_y + yi) as usize + dst_x as usize;
-                let mut xi = 0;
+        let alpha = self.canvas.alpha;
+        let x2 = dst_x + (width - 1);
+        let y2 = dst_y + (height - 1);
+        let image = source.unwrap_or(&self.canvas);
+        let img_w = image.width() as usize;
+        let img_h = image.height() as usize;
 
-                while xi < width {
-                    let tilemap_x = src_x + xi;
-                    let tile_x = (tilemap_x >> TILE_SHIFT) as usize;
-                    let tile = tilemap.canvas.read_data(tile_x, tile_y);
-                    let pixel_x = tilemap_x & TILE_MASK;
-                    let chunk = (tile_size - pixel_x).min(width - xi) as usize;
-                    let img_x = (tile.0 as i32 * tile_size + pixel_x) as usize;
-                    let img_y = tile.1 as usize * TILE_SIZE as usize + pixel_y;
+        // Copy contiguous runs up to the next tile edge.
+        if sign_x == 1 && sign_y == 1 && alpha >= 1.0 {
+            self.canvas
+                .blit_rows(source, dst_x, dst_y, x2, y2, |image_canvas, y, row| {
+                    let yi = y - dst_y;
+                    let tilemap_y = src_y + yi;
+                    let tile_y = (tilemap_y >> TILE_SHIFT) as usize;
+                    let pixel_y = (tilemap_y & TILE_MASK) as usize;
+                    let mut xi = 0;
 
-                    if img_y < img_h && img_x < img_w {
-                        let valid = chunk.min(img_w - img_x);
-                        let si = img_w * img_y + img_x;
-                        let di = dst_row + xi as usize;
-                        let src = &image_canvas.data[si..si + valid];
-                        let dst = &mut self.canvas.data[di..di + valid];
+                    while xi < width {
+                        let tilemap_x = src_x + xi;
+                        let tile_x = (tilemap_x >> TILE_SHIFT) as usize;
+                        let tile = tilemap.canvas.read_data(tile_x, tile_y);
+                        let pixel_x = tilemap_x & TILE_MASK;
+                        let chunk = (tile_size - pixel_x).min(width - xi) as usize;
+                        let img_x = (tile.0 as i32 * tile_size + pixel_x) as usize;
+                        let img_y = tile.1 as usize * TILE_SIZE as usize + pixel_y;
 
-                        match (transparent, palette) {
-                            (None, None) => dst.copy_from_slice(src),
-                            (Some(tkey), None) => {
-                                for i in 0..valid {
-                                    let val = src[i];
-                                    if val != tkey {
-                                        dst[i] = val;
-                                    }
-                                }
-                            }
-                            (None, Some(pal)) => {
-                                for i in 0..valid {
-                                    dst[i] = pal[src[i] as usize];
-                                }
-                            }
-                            (Some(tkey), Some(pal)) => {
-                                for i in 0..valid {
-                                    let val = src[i];
-                                    if val != tkey {
-                                        dst[i] = pal[val as usize];
-                                    }
-                                }
+                        if img_y < img_h && img_x < img_w {
+                            let valid = chunk.min(img_w - img_x);
+                            let si = img_w * img_y + img_x;
+                            let di = xi as usize;
+                            let src = &image_canvas.data[si..si + valid];
+                            let dst = &mut row[di..di + valid];
+
+                            if valid == TILE_SIZE as usize
+                                && transparent.is_none()
+                                && palette.is_none()
+                            {
+                                dst[..TILE_SIZE as usize]
+                                    .copy_from_slice(&src[..TILE_SIZE as usize]);
+                            } else {
+                                Canvas::copy_row(dst, src, transparent, palette);
                             }
                         }
+                        xi += chunk as i32;
                     }
-                    xi += chunk as i32;
-                }
-            }
+                });
             return;
         }
 
-        // General path: flip and/or dithering
-        let img_w = img_w as i32;
-        let img_h = img_h as i32;
+        self.canvas
+            .blit_rows(source, dst_x, dst_y, x2, y2, |image_canvas, y, row| {
+                let yi = y - dst_y;
+                let img_w = img_w as i32;
+                let img_h = img_h as i32;
+                let tilemap_y = src_y + sign_y * yi + offset_y;
+                let tile_y = (tilemap_y >> TILE_SHIFT) as usize;
+                let pixel_y = tilemap_y & TILE_MASK;
+                let mut cached_tile_x = i32::MIN;
+                let mut tile: Tile = (0, 0);
 
-        for yi in 0..height {
-            let tilemap_y = src_y + sign_y * yi + offset_y;
-            let tile_y = (tilemap_y >> TILE_SHIFT) as usize;
-            let pixel_y = tilemap_y & TILE_MASK;
-            let dst_yi = (dst_y + yi) as usize;
-            let mut cached_tile_x = i32::MIN;
-            let mut tile: Tile = (0, 0);
+                for xi in 0..width {
+                    if !passes_dither(alpha, dst_x + xi, y) {
+                        continue;
+                    }
+                    let tilemap_x = src_x + sign_x * xi + offset_x;
+                    let tile_x = tilemap_x >> TILE_SHIFT;
+                    if tile_x != cached_tile_x {
+                        tile = tilemap.canvas.read_data(tile_x as usize, tile_y);
+                        cached_tile_x = tile_x;
+                    }
 
-            for xi in 0..width {
-                let tilemap_x = src_x + sign_x * xi + offset_x;
-                let tile_x = tilemap_x >> TILE_SHIFT;
-                if tile_x != cached_tile_x {
-                    tile = tilemap.canvas.read_data(tile_x as usize, tile_y);
-                    cached_tile_x = tile_x;
-                }
+                    let img_x = tile.0 as i32 * tile_size + (tilemap_x & TILE_MASK);
+                    if img_x < 0 || img_x >= img_w {
+                        continue;
+                    }
+                    let img_y = tile.1 as i32 * tile_size + pixel_y;
+                    if img_y < 0 || img_y >= img_h {
+                        continue;
+                    }
 
-                let img_x = tile.0 as i32 * tile_size + (tilemap_x & TILE_MASK);
-                if img_x < 0 || img_x >= img_w {
-                    continue;
+                    let pixel = image_canvas.read_data(img_x as usize, img_y as usize);
+                    if let Some(value) = Canvas::apply_pixel(pixel, transparent, palette) {
+                        row[xi as usize] = value;
+                    }
                 }
-                let img_y = tile.1 as i32 * tile_size + pixel_y;
-                if img_y < 0 || img_y >= img_h {
-                    continue;
-                }
-
-                let pixel = image_canvas.read_data(img_x as usize, img_y as usize);
-                if transparent.is_some_and(|t| pixel == t) {
-                    continue;
-                }
-                let pixel = palette.map_or(pixel, |pal| pal[pixel.to_index()]);
-                self.canvas.write_data((dst_x + xi) as usize, dst_yi, pixel);
-            }
-        }
+            });
     }
 
     fn draw_tilemap_with_transform(
@@ -695,89 +675,27 @@ impl Image {
         } else {
             Some(rc_ref!(resolved))
         };
-        if proj.x1 > proj.x2 || proj.y1 > proj.y2 {
-            return;
-        }
-        if self.canvas.alpha <= 0.0 || self.canvas.alpha.is_nan() {
-            return;
-        }
-
-        let copied_canvas;
-        let image_canvas = if let Some(image) = &borrowed {
-            &image.canvas
-        } else {
-            copied_canvas = self.canvas.clone();
-            &copied_canvas
-        };
-        let image_width = image_canvas.width() as i32;
-        let image_height = image_canvas.height() as i32;
-        let tile_size = TILE_SIZE as i32;
+        let source = borrowed.as_ref().map(|image| &image.canvas);
         let palette = palette_opt!(self);
-
-        // Sample tile and image data directly for each transformed destination pixel.
-        let sample = |vx: i32, vy: i32| -> Option<Color> {
-            let vx = i64::from(vx);
-            let vy = i64::from(vy);
-            if !(source_left..source_right).contains(&vx)
-                || !(source_top..source_bottom).contains(&vy)
-            {
-                return None;
-            }
-
-            let source_x = i64::from(tilemap_x) + vx;
-            let source_y = i64::from(tilemap_y) + vy;
-            let tile = tilemap.canvas.read_data(
-                (source_x >> TILE_SHIFT) as usize,
-                (source_y >> TILE_SHIFT) as usize,
-            );
-
-            let image_x = tile.0 as i32 * tile_size + (source_x & i64::from(TILE_MASK)) as i32;
-            let image_y = tile.1 as i32 * tile_size + (source_y & i64::from(TILE_MASK)) as i32;
-            if image_x < 0 || image_x >= image_width || image_y < 0 || image_y >= image_height {
-                return None;
-            }
-            let pixel = image_canvas.read_data(image_x as usize, image_y as usize);
-            if transparent.is_some_and(|value| value == pixel) {
-                return None;
-            }
-
-            Some(palette.map_or(pixel, |values| values[pixel as usize]))
-        };
-
-        let (step_sx, step_sy) = proj.src_step_per_x();
-        if self.canvas.alpha >= 1.0 {
-            let dst_width = self.canvas.width() as usize;
-
-            for yi in proj.y1..=proj.y2 {
-                let dst_row = dst_width * yi as usize;
-                for (pixels, mut sx, mut sy) in proj.src_blocks(yi) {
-                    for xi in pixels {
-                        let vx = utils::f32_to_i32(sx);
-                        let vy = utils::f32_to_i32(sy);
-                        sx += step_sx;
-                        sy += step_sy;
-                        if let Some(pixel) = sample(vx, vy) {
-                            self.canvas.data[dst_row + xi as usize] = pixel;
-                        }
-                    }
+        proj.draw(
+            &mut self.canvas,
+            source,
+            transparent,
+            palette,
+            |image, x, y| {
+                let x = i64::from(x);
+                let y = i64::from(y);
+                if !(source_left..source_right).contains(&x)
+                    || !(source_top..source_bottom).contains(&y)
+                {
+                    return None;
                 }
-            }
-            return;
-        }
 
-        for yi in proj.y1..=proj.y2 {
-            for (pixels, mut sx, mut sy) in proj.src_blocks(yi) {
-                for xi in pixels {
-                    let vx = utils::f32_to_i32(sx);
-                    let vy = utils::f32_to_i32(sy);
-                    sx += step_sx;
-                    sy += step_sy;
-                    if let Some(pixel) = sample(vx, vy) {
-                        self.canvas.write_data(xi as usize, yi as usize, pixel);
-                    }
-                }
-            }
-        }
+                let x = (i64::from(tilemap_x) + x) as usize;
+                let y = (i64::from(tilemap_y) + y) as usize;
+                Self::tile_pixel(image, &tilemap.canvas, x, y)
+            },
+        );
     }
 
     pub fn draw_image_3d(
@@ -840,11 +758,7 @@ impl Image {
             return;
         };
 
-        let tile_size = TILE_SIZE as i32;
         let tilemap = rc_ref!(tilemap);
-        let tm_w = tilemap.canvas.width() as i32;
-        let tm_h = tilemap.canvas.height() as i32;
-
         let resolved = tilemap.imgsrc.resolve();
         let borrowed = if ptr::eq(resolved.as_ptr(), self) {
             None
@@ -852,69 +766,38 @@ impl Image {
             Some(rc_ref!(resolved))
         };
 
-        let x1 = proj.dst_x.max(self.canvas.clip_rect.left());
-        let x2 = proj
-            .dst_x
-            .saturating_add(proj.w - 1)
-            .min(self.canvas.clip_rect.right());
-        let y1 = proj.dst_y.max(self.canvas.clip_rect.top());
-        let y2 = proj
-            .dst_y
-            .saturating_add(proj.h - 1)
-            .min(self.canvas.clip_rect.bottom());
-        if x1 > x2 || y1 > y2 {
-            return;
-        }
-        if self.canvas.alpha <= 0.0 || self.canvas.alpha.is_nan() {
-            return;
-        }
-
-        let copied_canvas;
-        let image_canvas = if let Some(image) = &borrowed {
-            &image.canvas
-        } else {
-            copied_canvas = self.canvas.clone();
-            &copied_canvas
-        };
-        let img_w = image_canvas.width() as i32;
-        let img_h = image_canvas.height() as i32;
+        let source = borrowed.as_ref().map(|image| &image.canvas);
         let palette = palette_opt!(self);
-        let (wx_step, wy_step, wz_step) = proj.world_step_per_x();
-
-        // Project each screen pixel back into tilemap source space.
-        for yi in y1..=y2 {
-            for (pixels, mut wx, mut wy, mut wz) in proj.world_blocks(x1, x2, yi) {
-                for xi in pixels {
-                    if wz.abs() >= f32::EPSILON {
-                        let t = -proj.cam_z / wz;
-                        if t > 0.0 {
-                            let src_x = utils::f32_to_i32(proj.cam_x + t * wx);
-                            let src_y = utils::f32_to_i32(proj.cam_y + t * wy);
-                            let tile_x = src_x >> TILE_SHIFT;
-                            let tile_y = src_y >> TILE_SHIFT;
-                            if tile_x >= 0 && tile_x < tm_w && tile_y >= 0 && tile_y < tm_h {
-                                let tile =
-                                    tilemap.canvas.read_data(tile_x as usize, tile_y as usize);
-                                let px = tile.0 as i32 * tile_size + (src_x & TILE_MASK);
-                                let py = tile.1 as i32 * tile_size + (src_y & TILE_MASK);
-                                if px >= 0 && px < img_w && py >= 0 && py < img_h {
-                                    let value = image_canvas.read_data(px as usize, py as usize);
-                                    if transparent.is_none_or(|tkey| value != tkey) {
-                                        let value =
-                                            palette.map_or(value, |pal| pal[value.to_index()]);
-                                        self.canvas.write_data(xi as usize, yi as usize, value);
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    wx += wx_step;
-                    wy += wy_step;
-                    wz += wz_step;
+        proj.draw(
+            &mut self.canvas,
+            source,
+            transparent,
+            palette,
+            |image, x, y| {
+                if (y >> TILE_SHIFT) as u32 >= tilemap.height()
+                    || (x >> TILE_SHIFT) as u32 >= tilemap.width()
+                {
+                    return None;
                 }
-            }
+                Self::tile_pixel(image, &tilemap.canvas, x as usize, y as usize)
+            },
+        );
+    }
+
+    #[inline]
+    fn tile_pixel(
+        image: &Canvas<Color>,
+        tilemap: &Canvas<Tile>,
+        x: usize,
+        y: usize,
+    ) -> Option<Color> {
+        let tile = tilemap.read_data(x >> TILE_SHIFT, y >> TILE_SHIFT);
+        let px = tile.0 as usize * TILE_SIZE as usize + (x & TILE_MASK as usize);
+        let py = tile.1 as usize * TILE_SIZE as usize + (y & TILE_MASK as usize);
+        if px >= image.width() as usize || py >= image.height() as usize {
+            return None;
         }
+        Some(image.read_data(px, py))
     }
 
     pub fn draw_text(&mut self, x: f32, y: f32, string: &str, color: Color, font: Option<&RcFont>) {
