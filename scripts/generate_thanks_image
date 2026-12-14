@@ -89,7 +89,7 @@ BASE_MESSAGE_HEIGHT = 50
 BASE_MESSAGE_SCALE = 7
 MESSAGE_LINES = (
     (10, 29, "Thank you for 18,000 stars", 14, "18,000"),
-    (15, 37, "and 1,700,000 downloads!", 4, "1,700,000"),
+    (15, 37, "and 1,800,000 downloads!", 4, "1,800,000"),
 )
 
 MESSAGE_WIDTH = BASE_MESSAGE_WIDTH * BASE_MESSAGE_SCALE
