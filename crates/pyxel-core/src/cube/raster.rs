@@ -157,7 +157,7 @@ pub fn clear_viewport(target: &mut Image, clip: &ClipRect, color: u8) {
 // View-projection helpers
 
 pub fn view_matrix(camera: &Camera) -> Mat4x4 {
-    rc_ref!(&camera.transform).inverse_value().data
+    rc_ref!(&camera.transform).geometry_inverse().data
 }
 
 pub fn projection_matrix(camera: &Camera, vp_w: f32, vp_h: f32) -> Mat4x4 {

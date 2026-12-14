@@ -459,137 +459,108 @@ impl Mat4 {
             .unwrap_or_else(Self::identity_value)
     }
 
-    // Use wider intermediates for non-affine matrices, determinant cancellation,
-    // or f32 range loss. Matrix magnitude alone does not establish rank loss.
     pub(crate) fn try_inverse_value(&self) -> Option<Self> {
-        let m = &self.data;
-        if m[3] != [0.0, 0.0, 0.0, 1.0] {
+        self.try_inverse::<true>()
+    }
+
+    // Ordinary view and contact calculations retain their f32 rounding.
+    // A subpixel change can move an edge across a pixel center or change
+    // the order of contacts on the next simulation step.
+    pub(crate) fn geometry_inverse(&self) -> Self {
+        self.try_geometry_inverse()
+            .unwrap_or_else(Self::identity_value)
+    }
+
+    pub(crate) fn try_geometry_inverse(&self) -> Option<Self> {
+        self.try_inverse::<false>()
+    }
+
+    fn try_inverse<const RECOVER_COMPONENTS: bool>(&self) -> Option<Self> {
+        // Bound the error before any of the six products cancel.
+        fn cofactor(rows: [[f32; 3]; 3]) -> (f32, f32) {
+            let [[a, b, c], [d, e, f], [g, h, i]] = rows;
+            let terms = [
+                a * e * i,
+                -a * f * h,
+                -d * b * i,
+                d * c * h,
+                g * b * f,
+                -g * c * e,
+            ];
+            let value = terms.iter().sum();
+            // Retry when cancellation costs about half the significant bits.
+            let error = f32::EPSILON.sqrt() * terms.iter().map(|v| v.abs()).sum::<f32>();
+            (value, error)
+        }
+
+        // At 2^23 a single rounding step can lose a world unit.
+        // For component results, keep triple products in the normal range.
+        // A tiny rotation component alone does not make a scene ill-scaled.
+        if self.data[3] != [0.0, 0.0, 0.0, 1.0]
+            || self.data[..3].iter().flatten().any(|v| {
+                v.abs() >= 2.0_f32.powi(23)
+                    || (RECOVER_COMPONENTS && *v != 0.0 && v.abs() < 2.0_f32.powi(-40))
+            })
+        {
             return self.inverse_wide();
         }
-        let mut inv = [[0.0_f32; 4]; 4];
 
-        inv[0][0] =
-            m[1][1] * m[2][2] * m[3][3] - m[1][1] * m[2][3] * m[3][2] - m[2][1] * m[1][2] * m[3][3]
-                + m[2][1] * m[1][3] * m[3][2]
-                + m[3][1] * m[1][2] * m[2][3]
-                - m[3][1] * m[1][3] * m[2][2];
-        inv[0][1] = -m[0][1] * m[2][2] * m[3][3]
-            + m[0][1] * m[2][3] * m[3][2]
-            + m[2][1] * m[0][2] * m[3][3]
-            - m[2][1] * m[0][3] * m[3][2]
-            - m[3][1] * m[0][2] * m[2][3]
-            + m[3][1] * m[0][3] * m[2][2];
-        inv[0][2] =
-            m[0][1] * m[1][2] * m[3][3] - m[0][1] * m[1][3] * m[3][2] - m[1][1] * m[0][2] * m[3][3]
-                + m[1][1] * m[0][3] * m[3][2]
-                + m[3][1] * m[0][2] * m[1][3]
-                - m[3][1] * m[0][3] * m[1][2];
-        inv[0][3] = -m[0][1] * m[1][2] * m[2][3]
-            + m[0][1] * m[1][3] * m[2][2]
-            + m[1][1] * m[0][2] * m[2][3]
-            - m[1][1] * m[0][3] * m[2][2]
-            - m[2][1] * m[0][2] * m[1][3]
-            + m[2][1] * m[0][3] * m[1][2];
-
-        inv[1][0] = -m[1][0] * m[2][2] * m[3][3]
-            + m[1][0] * m[2][3] * m[3][2]
-            + m[2][0] * m[1][2] * m[3][3]
-            - m[2][0] * m[1][3] * m[3][2]
-            - m[3][0] * m[1][2] * m[2][3]
-            + m[3][0] * m[1][3] * m[2][2];
-        inv[1][1] =
-            m[0][0] * m[2][2] * m[3][3] - m[0][0] * m[2][3] * m[3][2] - m[2][0] * m[0][2] * m[3][3]
-                + m[2][0] * m[0][3] * m[3][2]
-                + m[3][0] * m[0][2] * m[2][3]
-                - m[3][0] * m[0][3] * m[2][2];
-        inv[1][2] = -m[0][0] * m[1][2] * m[3][3]
-            + m[0][0] * m[1][3] * m[3][2]
-            + m[1][0] * m[0][2] * m[3][3]
-            - m[1][0] * m[0][3] * m[3][2]
-            - m[3][0] * m[0][2] * m[1][3]
-            + m[3][0] * m[0][3] * m[1][2];
-        inv[1][3] =
-            m[0][0] * m[1][2] * m[2][3] - m[0][0] * m[1][3] * m[2][2] - m[1][0] * m[0][2] * m[2][3]
-                + m[1][0] * m[0][3] * m[2][2]
-                + m[2][0] * m[0][2] * m[1][3]
-                - m[2][0] * m[0][3] * m[1][2];
-
-        inv[2][0] =
-            m[1][0] * m[2][1] * m[3][3] - m[1][0] * m[2][3] * m[3][1] - m[2][0] * m[1][1] * m[3][3]
-                + m[2][0] * m[1][3] * m[3][1]
-                + m[3][0] * m[1][1] * m[2][3]
-                - m[3][0] * m[1][3] * m[2][1];
-        inv[2][1] = -m[0][0] * m[2][1] * m[3][3]
-            + m[0][0] * m[2][3] * m[3][1]
-            + m[2][0] * m[0][1] * m[3][3]
-            - m[2][0] * m[0][3] * m[3][1]
-            - m[3][0] * m[0][1] * m[2][3]
-            + m[3][0] * m[0][3] * m[2][1];
-        inv[2][2] =
-            m[0][0] * m[1][1] * m[3][3] - m[0][0] * m[1][3] * m[3][1] - m[1][0] * m[0][1] * m[3][3]
-                + m[1][0] * m[0][3] * m[3][1]
-                + m[3][0] * m[0][1] * m[1][3]
-                - m[3][0] * m[0][3] * m[1][1];
-        inv[2][3] = -m[0][0] * m[1][1] * m[2][3]
-            + m[0][0] * m[1][3] * m[2][1]
-            + m[1][0] * m[0][1] * m[2][3]
-            - m[1][0] * m[0][3] * m[2][1]
-            - m[2][0] * m[0][1] * m[1][3]
-            + m[2][0] * m[0][3] * m[1][1];
-
-        inv[3][0] = -m[1][0] * m[2][1] * m[3][2]
-            + m[1][0] * m[2][2] * m[3][1]
-            + m[2][0] * m[1][1] * m[3][2]
-            - m[2][0] * m[1][2] * m[3][1]
-            - m[3][0] * m[1][1] * m[2][2]
-            + m[3][0] * m[1][2] * m[2][1];
-        inv[3][1] =
-            m[0][0] * m[2][1] * m[3][2] - m[0][0] * m[2][2] * m[3][1] - m[2][0] * m[0][1] * m[3][2]
-                + m[2][0] * m[0][2] * m[3][1]
-                + m[3][0] * m[0][1] * m[2][2]
-                - m[3][0] * m[0][2] * m[2][1];
-        inv[3][2] = -m[0][0] * m[1][1] * m[3][2]
-            + m[0][0] * m[1][2] * m[3][1]
-            + m[1][0] * m[0][1] * m[3][2]
-            - m[1][0] * m[0][2] * m[3][1]
-            - m[3][0] * m[0][1] * m[1][2]
-            + m[3][0] * m[0][2] * m[1][1];
-        inv[3][3] =
-            m[0][0] * m[1][1] * m[2][2] - m[0][0] * m[1][2] * m[2][1] - m[1][0] * m[0][1] * m[2][2]
-                + m[1][0] * m[0][2] * m[2][1]
-                + m[2][0] * m[0][1] * m[1][2]
-                - m[2][0] * m[0][2] * m[1][1];
-
-        let det =
-            m[0][0] * inv[0][0] + m[0][1] * inv[1][0] + m[0][2] * inv[2][0] + m[0][3] * inv[3][0];
-
-        // Bound cancellation in the affine determinant's six signed products.
-        // The 16-epsilon margin covers their f32 products and sums; unlike an
-        // absolute cutoff, it scales with the matrix and only selects precision.
-        let a = m.map(|row| row.map(f64::from));
-        let determinant_bound = a[0][0].abs()
-            * ((a[1][1] * a[2][2]).abs() + (a[1][2] * a[2][1]).abs())
-            + a[0][1].abs() * ((a[1][0] * a[2][2]).abs() + (a[1][2] * a[2][0]).abs())
-            + a[0][2].abs() * ((a[1][0] * a[2][1]).abs() + (a[1][1] * a[2][0]).abs());
-        if det.is_normal()
-            && f64::from(det).abs() > 16.0 * f64::from(f32::EPSILON) * determinant_bound
-        {
-            let inv_det = 1.0 / det;
-            for row in &mut inv {
-                for value in row {
-                    *value *= inv_det;
-                }
+        // A difference of rounded products can lose a nonzero cofactor.
+        // Two f32 factors multiply exactly in f64.
+        let minor = |a: f32, b: f32, c: f32, d: f32| {
+            let value = a * b - c * d;
+            if RECOVER_COMPONENTS
+                && value.abs() < f32::EPSILON.sqrt() * ((a * b).abs() + (c * d).abs())
+            {
+                (f64::from(a) * f64::from(b) - f64::from(c) * f64::from(d)) as f32
+            } else {
+                value
             }
-            if inv.iter().flatten().all(|value| value.is_finite()) {
-                return Some(Self { data: inv });
-            }
+        };
+
+        let [[a, b, c, x], [d, e, f, y], [g, h, i, z], _] = self.data;
+        let (tx, ex) = cofactor([[b, c, x], [e, f, y], [h, i, z]]);
+        let (ty, ey) = cofactor([[a, c, x], [d, f, y], [g, i, z]]);
+        let (tz, ez) = cofactor([[a, b, x], [d, e, y], [g, h, z]]);
+        let (tw, ew) = cofactor([[a, b, c], [d, e, f], [g, h, i]]);
+        let mut adj = [
+            [minor(e, i, f, h), minor(c, h, b, i), minor(b, f, c, e), -tx],
+            [minor(f, g, d, i), minor(a, i, c, g), minor(c, d, a, f), ty],
+            [minor(d, h, e, g), minor(b, g, a, h), minor(a, e, b, d), -tz],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        let det = a * adj[0][0] + b * adj[1][0] + c * adj[2][0];
+        // Very small volumes can amplify even a small absolute error.
+        if det.abs() <= ew.max(f32::EPSILON) {
+            return self.inverse_wide();
         }
 
-        self.inverse_wide()
+        let scale = det.recip();
+        // Public affine inverses have an exact last row. Geometry retains the
+        // rounded homogeneous scale used to project edges onto pixel centers.
+        if !RECOVER_COMPONENTS {
+            adj[3][3] = tw * scale;
+        }
+
+        // Recover a lost translation alone. Divide before narrowing because
+        // the numerator can be too small for f32 even when the result fits.
+        for (index, (row, error)) in adj.iter_mut().zip([ex, ey, ez]).enumerate() {
+            let recover = row[3].abs() < error
+                && (RECOVER_COMPONENTS || error * f32::EPSILON.sqrt() >= det.abs());
+            *row = row.map(|value| value * scale);
+            if recover {
+                row[3] = (self.inverse_numerator(index, 3) / f64::from(det)) as f32;
+            }
+        }
+        if adj.iter().flatten().all(|value| value.is_finite()) {
+            Some(Self { data: adj })
+        } else {
+            self.inverse_wide()
+        }
     }
 
     pub(crate) fn try_projective_inverse_value(&self) -> Option<Self> {
-        self.try_inverse_value().or_else(|| {
+        self.try_geometry_inverse().or_else(|| {
             // Only homogeneous ratios are consumed here. Preserve exact rank checks,
             // but normalize the complete inverse before narrowing a lost-range result.
             let inverse = self.inverse_wide_components()?;
@@ -618,66 +589,32 @@ impl Mat4 {
     }
 
     fn inverse_wide_components(&self) -> Option<[[f64; 4]; 4]> {
-        let mut a = self.data.map(|row| row.map(f64::from));
-        let mut inverse = Self::identity_value().data.map(|row| row.map(f64::from));
-        let mut scales = [0.0_f64; 4];
-        for i in 0..4 {
-            for value in a[i] {
-                if !value.is_finite() {
-                    return None;
-                }
-                scales[i] = scales[i].max(value.abs());
-            }
-            if scales[i] == 0.0 {
-                return None;
-            }
+        if !self.data.iter().flatten().all(|value| value.is_finite()) {
+            return None;
         }
-
-        if self.has_zero_determinant() {
+        let det = self.determinant_wide();
+        if det == 0.0 {
             return None;
         }
 
-        // Scaled partial pivoting compares rows independently of their units.
-        // A nonzero pivot is retained even for a small but invertible scale.
-        for col in 0..4 {
-            let mut pivot = col;
-            for row in col + 1..4 {
-                if a[row][col].abs() / scales[row] > a[pivot][col].abs() / scales[pivot] {
-                    pivot = row;
-                }
-            }
-            if a[pivot][col] == 0.0 {
-                return None;
-            }
+        // Cramer's rule applies the same cancellation check to each numerator.
+        Some(std::array::from_fn(|row| {
+            std::array::from_fn(|col| self.inverse_numerator(row, col) / det)
+        }))
+    }
 
-            a.swap(col, pivot);
-            inverse.swap(col, pivot);
-            scales.swap(col, pivot);
-            let divisor = a[col][col];
-            for i in 0..4 {
-                a[col][i] /= divisor;
-                inverse[col][i] /= divisor;
-            }
-
-            for row in 0..4 {
-                if row == col {
-                    continue;
-                }
-                let factor = a[row][col];
-                for i in 0..4 {
-                    a[row][i] -= factor * a[col][i];
-                    inverse[row][i] -= factor * inverse[col][i];
-                }
-            }
+    fn inverse_numerator(&self, row: usize, col: usize) -> f64 {
+        let mut numerator = *self;
+        for i in 0..4 {
+            numerator.data[i][row] = if i == col { 1.0 } else { 0.0 };
         }
-
-        Some(inverse)
+        numerator.determinant_wide()
     }
 
     // Preserve exact rank loss without a tolerance that rejects small independent axes.
     // Products of four finite f32 values fit f64 range. The first pair is exact;
     // FMA residuals and error-free sums retain all 24 determinant terms (at most 96 parts).
-    fn has_zero_determinant(&self) -> bool {
+    fn expanded_determinant(&self) -> f64 {
         let m = self.data.map(|row| row.map(f64::from));
         let mut expansion = [0.0_f64; 96];
         let mut len = 0;
@@ -733,7 +670,7 @@ impl Mat4 {
                 }
             }
         }
-        len == 0
+        expansion[..len].iter().sum()
     }
 
     pub fn transpose(&self) -> RcMat4 {
@@ -747,39 +684,45 @@ impl Mat4 {
     }
 
     pub fn determinant(&self) -> f32 {
-        macro_rules! determinant {
-            ($m:expr) => {{
-                let m = $m;
-                m[0][0]
-                    * (m[1][1] * (m[2][2] * m[3][3] - m[2][3] * m[3][2])
-                        - m[1][2] * (m[2][1] * m[3][3] - m[2][3] * m[3][1])
-                        + m[1][3] * (m[2][1] * m[3][2] - m[2][2] * m[3][1]))
-                    - m[0][1]
-                        * (m[1][0] * (m[2][2] * m[3][3] - m[2][3] * m[3][2])
-                            - m[1][2] * (m[2][0] * m[3][3] - m[2][3] * m[3][0])
-                            + m[1][3] * (m[2][0] * m[3][2] - m[2][2] * m[3][0]))
-                    + m[0][2]
-                        * (m[1][0] * (m[2][1] * m[3][3] - m[2][3] * m[3][1])
-                            - m[1][1] * (m[2][0] * m[3][3] - m[2][3] * m[3][0])
-                            + m[1][3] * (m[2][0] * m[3][1] - m[2][1] * m[3][0]))
-                    - m[0][3]
-                        * (m[1][0] * (m[2][1] * m[3][2] - m[2][2] * m[3][1])
-                            - m[1][1] * (m[2][0] * m[3][2] - m[2][2] * m[3][0])
-                            + m[1][2] * (m[2][0] * m[3][1] - m[2][1] * m[3][0]))
-            }};
-        }
+        self.determinant_wide() as f32
+    }
 
-        // Four-factor terms and their sums stay within f32 range in this band.
-        // Outside it, a lost minor can corrupt even a representable determinant.
-        let needs_wide = self.data.iter().flatten().any(|v| {
-            let magnitude = v.abs();
-            magnitude != 0.0 && !(f32::powi(2.0, -31)..=f32::powi(2.0, 30)).contains(&magnitude)
-        });
-        if needs_wide && self.data.iter().flatten().all(|v| v.is_finite()) {
-            let m = self.data.map(|row| row.map(f64::from));
-            return determinant!(&m) as f32;
+    fn determinant_wide(&self) -> f64 {
+        let m = self.data.map(|row| row.map(f64::from));
+        let det = m[0][0]
+            * (m[1][1] * (m[2][2] * m[3][3] - m[2][3] * m[3][2])
+                - m[1][2] * (m[2][1] * m[3][3] - m[2][3] * m[3][1])
+                + m[1][3] * (m[2][1] * m[3][2] - m[2][2] * m[3][1]))
+            - m[0][1]
+                * (m[1][0] * (m[2][2] * m[3][3] - m[2][3] * m[3][2])
+                    - m[1][2] * (m[2][0] * m[3][3] - m[2][3] * m[3][0])
+                    + m[1][3] * (m[2][0] * m[3][2] - m[2][2] * m[3][0]))
+            + m[0][2]
+                * (m[1][0] * (m[2][1] * m[3][3] - m[2][3] * m[3][1])
+                    - m[1][1] * (m[2][0] * m[3][3] - m[2][3] * m[3][0])
+                    + m[1][3] * (m[2][0] * m[3][1] - m[2][1] * m[3][0]))
+            - m[0][3]
+                * (m[1][0] * (m[2][1] * m[3][2] - m[2][2] * m[3][1])
+                    - m[1][1] * (m[2][0] * m[3][2] - m[2][2] * m[3][0])
+                    + m[1][2] * (m[2][0] * m[3][1] - m[2][1] * m[3][0]));
+        // Translation drops out of the determinant of an affine matrix.
+        let bound: f64 = if m[3] == [0.0, 0.0, 0.0, 1.0] {
+            m[..3]
+                .iter()
+                .map(|row| row[0].abs() + row[1].abs() + row[2].abs())
+                .product()
+        } else {
+            m.iter()
+                .map(|row| row.iter().map(|x| x.abs()).sum::<f64>())
+                .product()
+        };
+        // Retry when rounding in up to 16 f64 operations can affect f32 precision.
+        if det.abs() < 16.0 * f64::EPSILON / f64::from(f32::EPSILON) * bound
+            && m.iter().flatten().all(|x| x.is_finite())
+        {
+            return self.expanded_determinant();
         }
-        determinant!(&self.data)
+        det
     }
 
     // Coordinate system conversions
@@ -1307,6 +1250,155 @@ mod tests {
         };
         assert!(singular.try_inverse_value().is_none());
         assert_eq!(singular.inverse_value(), Mat4::identity_value());
+    }
+
+    #[test]
+    fn test_inverse_preserves_mixed_axis_scales() {
+        for [x, y, z] in [
+            [1e-30, 1e-30, 1e30],
+            [1e-30, 1e30, 1e-30],
+            [1e30, 1e-30, 1e-30],
+        ] {
+            let matrix = deref(&Mat4::from_scale(&Vec3 { x, y, z }));
+            let inverse = matrix.try_inverse_value().unwrap();
+            assert!(approx_eq_mat(
+                &matrix.mul_mat_value(&inverse),
+                &Mat4::identity_value()
+            ));
+        }
+    }
+
+    #[test]
+    fn test_inverse_preserves_translation_lost_to_cancellation() {
+        // The first inverse translation is -(x + y - x).
+        for (x, y) in [(1.0, 2.0_f32.powi(-54)), (2.0_f32.powi(30), 1.0)] {
+            let matrix = Mat4 {
+                data: [
+                    [1.0, -1.0, -1.0, x],
+                    [0.0, 1.0, 0.0, y],
+                    [0.0, 0.0, 1.0, -x],
+                    [0.0, 0.0, 0.0, 1.0],
+                ],
+            };
+            assert_eq!(matrix.inverse_value().data[0][3], -y);
+            if y == 1.0 {
+                assert_eq!(matrix.geometry_inverse().data[0][3], -y);
+            }
+        }
+    }
+
+    #[test]
+    fn test_inverse_preserves_affine_row() {
+        // Multiplying 41 by its rounded reciprocal would change the last row.
+        let scale = Mat4::from_scale_value(&Vec3 {
+            x: 41.0,
+            y: 1.0,
+            z: 1.0,
+        });
+        assert_eq!(scale.inverse_value().data[3], scale.data[3]);
+
+        let delta = 2.0_f32.powi(-17);
+        let matrix = Mat4 {
+            data: [
+                [15.0, 11.0, 6.0, 2.0],
+                [15.0, 11.0 * (1.0 + delta), 6.0, 3.0],
+                [0.0, 0.0, 9.0, 5.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ],
+        };
+        let inverse = matrix.inverse_value();
+        assert_eq!(inverse.data[3], [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(inverse.data[1][1], 1.0 / (11.0 * delta));
+    }
+
+    #[test]
+    fn test_inverse_cancels_equal_translation_products() {
+        // The second column is three times the third below the first row,
+        // so the x translation of the inverse is exactly zero.
+        for (s, x) in [(1.0, 8_388_609.0), (1.0 / 256.0, 5_592_407.0 / 64.0)] {
+            let matrix = Mat4 {
+                data: [
+                    [s, 0.0, s, x],
+                    [s, 3.0 * s, s, 0.0],
+                    [0.0, 9.0 * s, 3.0 * s, 0.0],
+                    [0.0, 0.0, 0.0, 1.0],
+                ],
+            };
+            assert_eq!(matrix.inverse_value().data[0][3], 0.0);
+            assert_eq!(matrix.geometry_inverse().data[0][3], 0.0);
+        }
+    }
+
+    #[test]
+    fn test_inverse_preserves_translation_below_cofactor_range() {
+        let s = 2.0_f32.powi(-40);
+        let e = f32::EPSILON;
+        let matrix = Mat4 {
+            data: [
+                [s, s * (1.0 + e), 0.0, s * (1.0 + 2.0 * e)],
+                [0.0, s, 0.0, s * (1.0 + e)],
+                [0.0, 0.0, s, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ],
+        };
+        // s^3 * ((1 + e)^2 - (1 + 2e)) underflows before division by s^3.
+        assert_eq!(matrix.inverse_value().data[0][3], e * e);
+    }
+
+    #[test]
+    fn test_inverse_preserves_a_small_cofactor() {
+        for d in [2.0_f32.powi(-13), 49.0 * 2.0_f32.powi(-16)] {
+            for s in [2.0_f32.powi(-20), 2.0_f32.powi(-40)] {
+                let matrix = Mat4 {
+                    data: [
+                        [s, 0.0, 1.0, 0.0],
+                        [s, 1.0 + d, 1.0, 0.0],
+                        [0.0, 1.0 + 2.0 * d, 1.0 + d, 0.0],
+                        [0.0, 0.0, 0.0, 1.0],
+                    ],
+                };
+                // (1 + d)^2 - (1 + 2d) is d^2, even when rounding loses the last term.
+                let expected = d * d / (s * (1.0 + d) * (1.0 + d));
+                assert!((matrix.inverse_value().data[0][0] / expected - 1.0).abs() < 1e-6);
+            }
+        }
+    }
+
+    #[test]
+    fn test_inverse_preserves_pivots_lost_to_cancellation() {
+        // Subtracting row 3 from row 1 isolates x. Then row 2 gives z,
+        // and row 3 gives y. Eliminating x first can lose e in e - 1.
+        for e in [
+            2.0_f32.powi(-54),
+            3.0 * 2.0_f32.powi(-54),
+            3.0 * 2.0_f32.powi(-25),
+            0.0,
+        ] {
+            let matrix = Mat4 {
+                data: [
+                    [1.0, 1.0, 1.0, 0.0],
+                    [1.0, 0.0, e, 0.0],
+                    [0.0, 1.0, 1.0, 0.0],
+                    [0.0, 0.0, 0.0, 1.0],
+                ],
+            };
+            assert_eq!(matrix.determinant(), -e);
+            if e == 0.0 {
+                assert!(matrix.try_inverse_value().is_none());
+                assert_eq!(matrix.inverse_value(), Mat4::identity_value());
+            } else {
+                let inv_e = 1.0 / e;
+                assert_eq!(
+                    matrix.inverse_value().data,
+                    [
+                        [1.0, 0.0, -1.0, 0.0],
+                        [inv_e, -inv_e, 1.0 - inv_e, 0.0],
+                        [-inv_e, inv_e, inv_e, 0.0],
+                        [0.0, 0.0, 0.0, 1.0],
+                    ]
+                );
+            }
+        }
     }
 
     #[test]

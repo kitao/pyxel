@@ -703,7 +703,7 @@ impl Scene {
         let Some(parent) = parent_world else {
             return (velocity, velocity);
         };
-        let Some(inverse) = parent.try_inverse_value() else {
+        let Some(inverse) = parent.try_geometry_inverse() else {
             return (zero, zero);
         };
         let local = inverse.mul_dir_value(&velocity);
@@ -1296,7 +1296,7 @@ impl Scene {
                     for (axis, row) in entry.world.data[..3].iter_mut().enumerate() {
                         row[3] += component(offset, axis);
                     }
-                    entry.inverse = entry.world.inverse_value();
+                    entry.inverse = entry.world.geometry_inverse();
                     entry.aabb.min = vec_add(entry.aabb.min, offset);
                     entry.aabb.max = vec_add(entry.aabb.max, offset);
                     entry
@@ -2423,7 +2423,7 @@ impl Scene {
                 swept,
                 &mut |node, world, aabb, collider, velocity| {
                     let collider_ref = rc_ref!(collider);
-                    let inverse = world.try_inverse_value();
+                    let inverse = world.try_geometry_inverse();
                     entries.push(ColliderEntry {
                         node: node.clone(),
                         world: *world,
@@ -2852,7 +2852,7 @@ impl Scene {
             return None;
         }
 
-        let inv = box_world.inverse_value();
+        let inv = box_world.geometry_inverse();
         let current_local = inv.mul_vec_value(&c_sphere);
         let rel_local = inv.mul_dir_value(&rel_vel);
         let previous_local = Vec3 {
@@ -3083,7 +3083,7 @@ impl Scene {
             y: cap_vel.y - box_vel.y,
             z: cap_vel.z - box_vel.z,
         };
-        let inv = box_world.inverse_value();
+        let inv = box_world.geometry_inverse();
         let prev_top = Vec3 {
             x: top.x - rel_vel.x,
             y: top.y - rel_vel.y,
@@ -3250,7 +3250,7 @@ impl Scene {
 
         let tolerance = 4.0 * f32::EPSILON * (vec_len(previous) + r);
         let query_local = world_mesh
-            .try_inverse_value()
+            .try_geometry_inverse()
             .map(|inverse| transform_aabb_to_local(&inverse, &swept_world));
         let m = rc_ref!(mesh);
         let mut best: Option<(f32, ContactGeom)> = None;
@@ -3335,7 +3335,7 @@ impl Scene {
 
         let tolerance = 4.0 * f32::EPSILON * (vec_len(prev_top).max(vec_len(prev_bot)) + r);
         let query_local = world_mesh
-            .try_inverse_value()
+            .try_geometry_inverse()
             .map(|inverse| transform_aabb_to_local(&inverse, &swept_world));
         let m = rc_ref!(mesh);
         let mut best: Option<(f32, ContactGeom)> = None;
@@ -3391,7 +3391,7 @@ impl Scene {
             * f32::EPSILON
             * (vec_len(world_box.pos_value()) + vec_len(half) + r + vec_len(rel_vel));
         let query_local = world_mesh
-            .try_inverse_value()
+            .try_geometry_inverse()
             .map(|inverse| transform_aabb_to_local(&inverse, &swept_world));
         let m = rc_ref!(mesh);
         let mut best: Option<(f32, ContactGeom)> = None;
@@ -3890,7 +3890,7 @@ impl Scene {
     ) -> Option<(f32, Vec3, Vec3)> {
         let mesh_rc = rc_ref!(coll).mesh.clone()?;
         let mesh = rc_ref!(&mesh_rc);
-        let local_ray = world.try_inverse_value().and_then(|inverse| {
+        let local_ray = world.try_geometry_inverse().and_then(|inverse| {
             let local_origin = inverse.mul_vec_value(&origin);
             let local_direction = inverse.mul_dir_value(&direction);
             // A nonzero component rounded to zero must not become a parallel BVH ray.
@@ -4686,12 +4686,12 @@ fn narrow_phase_mesh_vs_dynamic(
         Aabb::from_rounded_box(world_dyn, size_dyn, r_dyn)
     };
     let query_local = world_mesh
-        .try_inverse_value()
+        .try_geometry_inverse()
         .map(|inverse| transform_aabb_to_local(&inverse, &dyn_aabb_world));
 
     // Only rounded boxes need a body-local inverse; compute it once per query.
     let dyn_inv =
-        matches!(shape_dyn, ColliderShape::RoundedBox { .. }).then(|| world_dyn.inverse_value());
+        matches!(shape_dyn, ColliderShape::RoundedBox { .. }).then(|| world_dyn.geometry_inverse());
     let dyn_center = world_dyn.pos_value();
     let m = rc_ref!(mesh);
     let mut best: Option<ContactGeom> = None;
@@ -5600,7 +5600,7 @@ fn swept_obb_vs_triangle(
         start.data[0][3] = center0.x;
         start.data[1][3] = center0.y;
         start.data[2][3] = center0.z;
-        let inverse = start.try_inverse_value()?;
+        let inverse = start.try_geometry_inverse()?;
         let contact = local_box_vs_triangle(
             half,
             radius,

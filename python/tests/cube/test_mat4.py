@@ -27,8 +27,9 @@ class TestConstants:
 
 class TestHash:
     def test_hash_equal_for_equal_values(self):
-        m1 = Mat4.from_translation(Vec3(1, 2, 3))
-        m2 = Mat4.from_translation(Vec3(1, 2, 3))
+        m1 = Mat4.from_translation(Vec3(0.0, 2, 3))
+        m2 = Mat4.from_translation(Vec3(-0.0, 2, 3))
+        assert m1 == m2
         assert hash(m1) == hash(m2)
 
     def test_usable_as_dict_key(self):

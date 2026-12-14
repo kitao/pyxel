@@ -215,9 +215,9 @@ pub struct ContactGeom {
     pub depth: f32,
 }
 
-// Components with abs(value) < 1e-9 count as zero. A zero core produces
-// a sphere; (0, h, 0) produces a local-Y capsule; anything else produces
-// a rounded box. The radius rounds every family.
+// For shape selection, components with abs(value) < 1e-9 count as zero.
+// A zero core gives a sphere and (0, h, 0) gives a local-Y capsule.
+// Rounded boxes keep all three half-sizes. The radius rounds every family.
 #[derive(Clone, Copy, Debug)]
 pub enum ColliderShape {
     Sphere { r: f32 },
@@ -368,7 +368,7 @@ pub fn sphere_vs_rounded_obb(
         return None;
     }
 
-    let inv = box_world.inverse_value();
+    let inv = box_world.geometry_inverse();
     let p = inv.mul_vec_value(&c_sphere);
     if !vec_is_finite(p) {
         return rounded_segment_vs_box_wide(c_sphere, None, r_sphere, box_world, half, box_r);
@@ -624,7 +624,7 @@ pub fn capsule_vs_rounded_obb(
     half: Vec3,
     box_r: f32,
 ) -> Option<ContactGeom> {
-    let inv = box_world.inverse_value();
+    let inv = box_world.geometry_inverse();
     let to_local = |p: &Vec3| -> Vec3 { inv.mul_vec_value(p) };
     let top_world = cap_world.mul_vec_value(&Vec3 {
         x: 0.0,
@@ -962,8 +962,8 @@ pub(crate) struct ObbPairDistance {
 
 impl ObbPairDistance {
     pub(crate) fn new(world_a: &Mat4, half_a: Vec3, world_b: &Mat4, half_b: Vec3) -> Self {
-        let inv_a = world_a.inverse_value();
-        let inv_b = world_b.inverse_value();
+        let inv_a = world_a.geometry_inverse();
+        let inv_b = world_b.geometry_inverse();
         let vertices = |world: &Mat4, inverse: &Mat4, half: Vec3| {
             std::array::from_fn(|i| {
                 let point = Vec3 {
