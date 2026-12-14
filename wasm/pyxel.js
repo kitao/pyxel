@@ -594,12 +594,20 @@ const _formatUnknownError = (error) => {
   if (typeof error === "string") {
     return error;
   }
-  const name = error.name || "Error";
-  const message = error.message || String(error);
+  const summary =
+    error.name == null && error.message == null
+      ? `Error: ${String(error)}`
+      : Error.prototype.toString.call(error);
   const stack = String(error.stack || "");
-  const summary = `${name}: ${message}`;
-  if (stack === summary || stack.startsWith(`${summary}\n`)) return stack;
-  return `${summary}${stack ? `\n${stack}` : ""}`;
+  if (!summary) return stack || "Unknown error";
+  if (
+    stack === summary ||
+    stack.startsWith(`${summary}\n`) ||
+    stack.startsWith(`${summary}\r\n`)
+  ) {
+    return stack;
+  }
+  return stack ? `${summary}\n${stack}` : summary;
 };
 
 const _displayFatalErrorOverlay = (error) => {

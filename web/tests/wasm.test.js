@@ -99,6 +99,22 @@ test("unknown errors retain their summary without duplicating stack headers", ()
       stack.includes(frames) ? `${summary}\n${frames}` : summary,
     );
   }
+  const empty = new TypeError();
+  assert.equal(format(empty), empty.stack);
+  assert.equal(format({ name: "", message: "failed" }), "failed");
+  assert.equal(
+    format({ name: "Error", message: "", stack: frames }),
+    `Error\n${frames}`,
+  );
+  const windows = `${summary}\r\n${frames}`;
+  assert.equal(
+    format({ name: "TypeError", message: "invalid value", stack: windows }),
+    windows,
+  );
+  assert.equal(
+    format({ name: "Error", message: "a", stack: "Error: another" }),
+    "Error: a\nError: another",
+  );
 });
 
 test("fatal errors retain their overlay before and after stderr initialization", () => {
