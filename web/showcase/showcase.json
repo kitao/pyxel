@@ -478,18 +478,18 @@
             "uk": "Shoot'em up з переходами між екранами та MML"
           },
           "details": {
-            "en": "A full-featured shoot'em up with title/gameplay/game-over screen transitions, varied enemy patterns, and MML background music. Learn practical game development techniques.",
-            "cn": "具备标题、游戏、游戏结束画面切换、多样化的敌人模式和 MML 背景音乐的完整射击游戏。学习实用的游戏开发技巧。",
-            "de": "Ein vollwertiges Shoot'em up mit Titel-/Spiel-/Game-Over-Bildschirmübergängen, verschiedenen Feindmustern und MML-Hintergrundmusik. Lernen Sie praktische Spieleentwicklungstechniken.",
-            "es": "Shoot'em up completo con transiciones de pantalla título/juego/game over, variados patrones de enemigos y música de fondo MML. Aprenda técnicas prácticas de desarrollo de juegos.",
-            "fr": "Shoot'em up complet avec transitions d'écran titre/jeu/game over, motifs d'ennemis variés et musique de fond MML. Apprenez des techniques pratiques de développement de jeux.",
-            "it": "Shoot'em up completo con transizioni schermo titolo/gioco/game over, pattern nemici variati e musica di sottofondo MML. Permette di imparare tecniche pratiche di sviluppo di giochi.",
-            "ja": "タイトル・ゲーム・ゲームオーバーの画面遷移、多彩な敵パターン、MML による BGM を備えた本格的なシューティングゲーム。ゲーム制作の実践的なテクニックを学べます。",
-            "ko": "타이틀/게임/게임오버 화면 전환, 다양한 적 패턴, MML 배경음악을 갖춘 본격적인 슈팅 게임. 실전적인 게임 개발 기법을 배울 수 있습니다.",
-            "pt": "Shoot'em up completo com transições de tela título/jogo/game over, padrões variados de inimigos e música de fundo MML. Aprenda técnicas práticas de desenvolvimento de jogos.",
-            "ru": "Полноценный shoot'em up с переходами между экранами (титульный/игровой/game over), разнообразными паттернами врагов и фоновой музыкой MML. Изучите практические приёмы разработки игр.",
-            "tr": "Başlık/oyun/oyun sonu ekran geçişleri, çeşitli düşman desenleri ve MML arka plan müziği içeren tam donanımlı shoot'em up. Pratik oyun geliştirme tekniklerini öğrenin.",
-            "uk": "Повноцінний shoot'em up з переходами між екранами (титульний/ігровий/game over), різноманітними патернами ворогів та фоновою музикою MML. Вивчіть практичні прийоми розробки ігор."
+            "en": "A full-featured shoot'em up with title/gameplay/game-over screen transitions, enemies that move in a zigzag pattern, and MML background music. Learn practical game development techniques.",
+            "cn": "具备标题、游戏、游戏结束画面切换、沿锯齿形路线移动的敌人和 MML 背景音乐的完整射击游戏。学习实用的游戏开发技巧。",
+            "de": "Ein vollwertiges Shoot'em up mit Titel-/Spiel-/Game-Over-Bildschirmübergängen, Gegnern im Zickzackflug und MML-Hintergrundmusik. Lernen Sie praktische Spieleentwicklungstechniken.",
+            "es": "Shoot'em up completo con transiciones de pantalla título/juego/game over, enemigos que se mueven en zigzag y música de fondo MML. Aprenda técnicas prácticas de desarrollo de juegos.",
+            "fr": "Shoot'em up complet avec transitions d'écran titre/jeu/game over, ennemis qui se déplacent en zigzag et musique de fond MML. Apprenez des techniques pratiques de développement de jeux.",
+            "it": "Shoot'em up completo con transizioni schermo titolo/gioco/game over, nemici che si muovono a zigzag e musica di sottofondo MML. Permette di imparare tecniche pratiche di sviluppo di giochi.",
+            "ja": "タイトル・ゲーム・ゲームオーバーの画面遷移、ジグザグに動く敵、MML による BGM を備えた本格的なシューティングゲーム。ゲーム制作の実践的なテクニックを学べます。",
+            "ko": "타이틀/게임/게임오버 화면 전환, 지그재그로 움직이는 적, MML 배경음악을 갖춘 본격적인 슈팅 게임. 실전적인 게임 개발 기법을 배울 수 있습니다.",
+            "pt": "Shoot'em up completo com transições de tela título/jogo/game over, inimigos que se movem em zigue-zague e música de fundo MML. Aprenda técnicas práticas de desenvolvimento de jogos.",
+            "ru": "Полноценный shoot'em up с переходами между экранами (титульный/игровой/game over), движущимися зигзагом врагами и фоновой музыкой MML. Изучите практические приёмы разработки игр.",
+            "tr": "Başlık/oyun/oyun sonu ekran geçişleri, zikzak çizerek hareket eden düşmanlar ve MML arka plan müziği içeren tam donanımlı shoot'em up. Pratik oyun geliştirme tekniklerini öğrenin.",
+            "uk": "Повноцінний shoot'em up з переходами між екранами (титульний/ігровий/game over), ворогами, що рухаються зигзагом, та фоновою музикою MML. Вивчіть практичні прийоми розробки ігор."
           }
         },
         {
@@ -1430,18 +1430,18 @@
             "uk": "Привіт, Pyxel Cube"
           },
           "details": {
-            "en": "A minimal 3D scene with orbiting shaded cubes, a camera, and a light direction.",
-            "cn": "一个包含环绕运动的带阴影立方体、相机和光照方向的最小 3D 场景。",
-            "de": "Eine minimale 3D-Szene mit kreisenden schattierten Würfeln, einer Kamera und einer Lichtrichtung.",
-            "es": "Una escena 3D mínima con cubos sombreados en órbita, una cámara y una dirección de luz.",
-            "fr": "Une scène 3D minimale avec des cubes ombrés en orbite, une caméra et une direction de lumière.",
-            "it": "Una scena 3D minimale con cubi ombreggiati in orbita, una camera e una direzione della luce.",
-            "ja": "カメラと光方向を設定し、陰影付きの立方体が周回する最小の 3D シーンです。",
-            "ko": "궤도 운동하는 음영 처리된 큐브, 카메라, 빛 방향을 갖춘 최소 3D 장면.",
-            "pt": "Uma cena 3D mínima com cubos sombreados em órbita, uma câmera e uma direção de luz.",
-            "ru": "Минимальная 3D-сцена с вращающимися затенёнными кубами, камерой и направлением света.",
-            "tr": "Yörüngede dönen gölgeli küpler, bir kamera ve ışık yönü içeren minimal bir 3D sahne.",
-            "uk": "Мінімальна 3D-сцена з орбітальними затіненими кубами, камерою та напрямком світла."
+            "en": "A minimal 3D scene with a camera and orbiting cubes shaded using the default light direction.",
+            "cn": "一个包含相机和环绕运动的立方体的最小 3D 场景。立方体的明暗由默认光照方向决定。",
+            "de": "Eine minimale 3D-Szene mit einer Kamera und kreisenden Würfeln, die mit der voreingestellten Lichtrichtung schattiert werden.",
+            "es": "Una escena 3D mínima con una cámara y cubos en órbita sombreados según la dirección de luz predeterminada.",
+            "fr": "Une scène 3D minimale avec une caméra et des cubes en orbite dont l'ombrage utilise la direction de lumière par défaut.",
+            "it": "Una scena 3D minima con una camera e cubi in orbita ombreggiati secondo la direzione predefinita della luce.",
+            "ja": "カメラを設定し、既定の光の向きで陰影を付けた立方体が周回する最小の 3D シーンです。",
+            "ko": "카메라를 설정하고 기본 광원 방향에 따라 음영을 입힌 큐브가 궤도를 도는 최소한의 3D 장면입니다.",
+            "pt": "Uma cena 3D mínima com uma câmera e cubos em órbita sombreados conforme a direção padrão da luz.",
+            "ru": "Минимальная 3D-сцена с камерой и движущимися по орбите кубами. Для затенения используется направление света по умолчанию.",
+            "tr": "Bir kamera ve yörüngede dönen küpler içeren minimal bir 3D sahne. Küpler varsayılan ışık yönüne göre gölgelendirilir.",
+            "uk": "Мінімальна 3D-сцена з камерою та кубами, що рухаються по орбіті. Для затінення використано стандартний напрямок світла."
           }
         },
         {
