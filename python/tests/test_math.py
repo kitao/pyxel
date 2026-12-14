@@ -33,9 +33,14 @@ class TestClamp:
     def test_at_upper_boundary(self):
         assert pyxel.clamp(10, 0, 10) == 10
 
-    def test_mixed_int_float(self):
-        result = pyxel.clamp(5, 0.0, 10.0)
-        assert result == 5
+    @pytest.mark.parametrize(
+        ("x", "lower", "upper", "expected"),
+        [(5.5, 0, 10, 5.5), (5, 5.5, 10, 5.5), (6, 0, 5.5, 5.5), (5, 0, 10.0, 5.0)],
+    )
+    def test_mixed_int_float_returns_float(self, x, lower, upper, expected):
+        result = pyxel.clamp(x, lower, upper)
+        assert result == expected
+        assert isinstance(result, float)
 
     def test_negative_range(self):
         assert pyxel.clamp(-5, -10, -1) == -5
