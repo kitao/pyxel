@@ -2429,11 +2429,14 @@ mod tests {
                 .into_iter()
                 .filter_map(|command| match command {
                     MmlCommand::Rest { duration_ticks } => Some((false, duration_ticks)),
-                    MmlCommand::Note { duration_ticks, .. } => Some((true, duration_ticks)),
+                    MmlCommand::Note {
+                        duration_ticks: Some(ticks),
+                        ..
+                    } => Some((true, ticks)),
                     _ => None,
                 })
                 .collect();
-            assert_eq!(events, [(false, leading as u32 * 12), (true, 12)]);
+            assert_eq!(events, [(false, leading as u128 * 12), (true, 12)]);
         }
     }
 

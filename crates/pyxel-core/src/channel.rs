@@ -508,7 +508,9 @@ impl Channel {
                             (semitone_offset, duration_ticks)
                         {
                             self.glide_pending_params = None;
-                            self.voice.glide.set(*semitone_offset, *duration_ticks);
+                            self.voice
+                                .glide
+                                .set(*semitone_offset, u64::from(*duration_ticks));
                         } else {
                             self.glide_pending_params = Some((*semitone_offset, *duration_ticks));
                         }
@@ -528,7 +530,9 @@ impl Channel {
                         (semitone_offset, duration_ticks)
                     {
                         self.glide_pending_params = None;
-                        self.voice.glide.set(*semitone_offset, *duration_ticks);
+                        self.voice
+                            .glide
+                            .set(*semitone_offset, u64::from(*duration_ticks));
                     } else {
                         self.glide_pending_params = Some((*semitone_offset, *duration_ticks));
                     }
@@ -539,30 +543,15 @@ impl Channel {
                     midi_note,
                     duration_ticks,
                 } => {
-                    self.start_mml_note(
-                        *midi_note,
-                        *duration_ticks,
-                        u64::from(self.clocks_per_tick) * u64::from(*duration_ticks),
-                    );
-                    return;
-                }
-                MmlCommand::SustainedNote {
-                    midi_note,
-                    duration_ticks,
-                } => {
-                    let clocks = duration_ticks
-                        .and_then(|ticks| ticks.checked_mul(u128::from(self.clocks_per_tick)))
-                        .and_then(|clocks| u64::try_from(clocks).ok())
-                        .unwrap_or(u64::MAX);
                     let ticks = duration_ticks
-                        .and_then(|ticks| u32::try_from(ticks).ok())
-                        .unwrap_or(u32::MAX);
-                    self.start_mml_note(*midi_note, ticks, clocks);
+                        .and_then(|ticks| u64::try_from(ticks).ok())
+                        .unwrap_or(u64::MAX);
+                    self.start_mml_note(*midi_note, ticks);
                     return;
                 }
                 MmlCommand::Rest { duration_ticks } => {
-                    self.note_duration_clocks =
-                        u64::from(self.clocks_per_tick) * u64::from(*duration_ticks);
+                    let ticks = u64::try_from(*duration_ticks).unwrap_or(u64::MAX);
+                    self.note_duration_clocks = self.duration_clocks(ticks);
                     return;
                 }
 
@@ -607,19 +596,24 @@ impl Channel {
         }
     }
 
-    fn start_mml_note(&mut self, midi_note: u32, duration_ticks: u32, duration_clocks: u64) {
+    fn duration_clocks(&self, ticks: u64) -> u64 {
+        // Bound playback at the channel clock limit, including indefinite ties.
+        ticks.saturating_mul(u64::from(self.clocks_per_tick))
+    }
+
+    fn start_mml_note(&mut self, midi_note: u32, duration_ticks: u64) {
         let midi_note = midi_note as f32
             + self.transpose_semitones
             + self.detune_semitones
             + self.detune as f32 / 100.0;
         let velocity = self.gain * self.volume_level;
-        self.note_duration_clocks = duration_clocks;
+        self.note_duration_clocks = self.duration_clocks(duration_ticks);
         let playback_clocks =
             (self.note_duration_clocks as f64 * f64::from(self.gate_ratio)).round() as u64;
         if let Some((pending_offset, pending_ticks)) = self.glide_pending_params {
             let resolved_offset =
                 pending_offset.unwrap_or(self.last_midi_note.unwrap_or(midi_note) - midi_note);
-            let resolved_ticks = pending_ticks.unwrap_or(duration_ticks);
+            let resolved_ticks = pending_ticks.map_or(duration_ticks, u64::from);
             self.voice.glide.set(resolved_offset, resolved_ticks);
         }
         self.voice.play_note(midi_note, velocity, playback_clocks);
@@ -1110,6 +1104,7 @@ mod tests {
                     false,
                 )
                 .unwrap();
+
             let mut blip = BlipBuf::new(AUDIO_SAMPLE_RATE);
             blip.set_rates(AUDIO_CLOCK_RATE as f64, AUDIO_SAMPLE_RATE as f64)
                 .unwrap();
@@ -1118,6 +1113,7 @@ mod tests {
             assert!(samples.iter().any(|sample| *sample != 0));
             samples
         }
+
         for (repeated, expanded) in [
             (
                 "Q80 [C Q50 D]2 E&F G&[G]2",
@@ -1170,6 +1166,26 @@ mod tests {
             assert!(channel.is_playing);
             assert_eq!(channel.sound_elapsed_clocks, 1);
         }
+    }
+
+    #[test]
+    fn test_long_rest_preserves_clocks_until_playback_limit() {
+        let channel = Channel::new();
+        let mut channel = audio_mut!(channel);
+        channel.commands = Arc::from([
+            MmlCommand::Rest {
+                duration_ticks: 1_u128 << 32,
+            },
+            MmlCommand::Rest {
+                duration_ticks: 1_u128 << 63,
+            },
+        ]);
+        channel.clocks_per_tick = 2;
+
+        channel.advance_command();
+        assert_eq!(channel.note_duration_clocks, 1_u64 << 33);
+        channel.advance_command();
+        assert_eq!(channel.note_duration_clocks, u64::MAX);
     }
 
     #[test]

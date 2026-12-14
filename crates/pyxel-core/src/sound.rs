@@ -317,11 +317,12 @@ impl Sound {
     pub(crate) fn requires_tone(&mut self) -> bool {
         fn has_note(commands: &[MmlCommand]) -> bool {
             commands.iter().any(|command| match command {
-                MmlCommand::Note { .. } | MmlCommand::SustainedNote { .. } => true,
+                MmlCommand::Note { .. } => true,
                 MmlCommand::Sequence { commands, .. } => has_note(commands),
                 _ => false,
             })
         }
+
         self.pcm.is_none() && has_note(&self.command_snapshot())
     }
 
@@ -434,7 +435,7 @@ impl Sound {
 
     fn emit_notes(&self, commands: &mut Vec<MmlCommand>) {
         let tones = pyxel::tones();
-        let duration_ticks = self.speed as u32;
+        let duration_ticks = u128::from(self.speed);
         let mut last_tone: Option<SoundTone> = None;
         let mut last_volume: Option<SoundVolume> = None;
         let mut last_effect: Option<SoundEffect> = None;
@@ -490,7 +491,7 @@ impl Sound {
                     });
             commands.push(MmlCommand::Note {
                 midi_note: note as u32 + base_note,
-                duration_ticks,
+                duration_ticks: Some(duration_ticks),
             });
         }
     }

@@ -146,19 +146,20 @@ fn parse_mml_inner(mml: &str, detect_repeat_ties: bool) -> Result<Vec<MmlCommand
                 if let Some(prev_note) = connected_note.take() {
                     if let MmlCommand::Note {
                         midi_note,
-                        duration_ticks,
+                        duration_ticks: Some(duration_ticks),
                     } = &command
                     {
                         if *midi_note == prev_note {
                             if let Some(index) = last_note_index {
                                 if let MmlCommand::Note {
-                                    duration_ticks: prev_ticks,
+                                    duration_ticks: Some(prev_ticks),
                                     ..
                                 } = &mut commands[index]
                                 {
                                     *prev_ticks += *duration_ticks;
                                 }
                             }
+
                             if is_connected {
                                 connected_note = Some(prev_note);
                             } else {
@@ -454,6 +455,7 @@ impl TiePhrase {
         if previous.midi_note != next.midi_note {
             return Ok(self.raw_join(other));
         }
+
         let (before, TieItem::Note(previous), controls) = self.split_last() else {
             unreachable!()
         };
@@ -492,6 +494,7 @@ impl TiePhrase {
         if tail.midi_note != head.midi_note {
             return Ok(Self::raw_repeat(Arc::new(self), count));
         }
+
         let (prefix, TieItem::Note(head), remainder) = self.split_first() else {
             unreachable!()
         };
@@ -517,6 +520,7 @@ impl TiePhrase {
                 .raw_join(remainder)
                 .raw_join(Self::raw_repeat(Arc::new(controls), count - 1)));
         }
+
         let (middle, TieItem::Note(tail), suffix) = remainder.split_last() else {
             unreachable!()
         };
@@ -532,6 +536,7 @@ impl TiePhrase {
             .raw_join(suffix.clone())
             .raw_join(prefix.clone())
             .raw_join(middle.clone());
+
         let result = prefix
             .raw_join(Self::new(vec![TieItem::Note(head)]))
             .raw_join(middle)
@@ -567,17 +572,12 @@ fn compile_tie_phrase(
                         },
                     });
                 }
-                match note.ticks.and_then(|ticks| u32::try_from(ticks).ok()) {
-                    Some(duration_ticks) => commands.push(MmlCommand::Note {
-                        midi_note: note.midi_note,
-                        duration_ticks,
-                    }),
-                    None => commands.push(MmlCommand::SustainedNote {
-                        midi_note: note.midi_note,
-                        duration_ticks: note.ticks,
-                    }),
-                }
+                commands.push(MmlCommand::Note {
+                    midi_note: note.midi_note,
+                    duration_ticks: note.ticks,
+                });
             }
+
             TieItem::Repeat(body, play_count) => {
                 let identity = Arc::as_ptr(body) as usize;
                 let body_commands = if let Some(commands) = cache.get(&identity) {
@@ -604,6 +604,7 @@ fn normalize_repeat_ties(
     let mut connections = connections.into_iter();
     let mut next_connection = connections.next();
     let mut phrases = vec![TiePhrase::default()];
+
     for (index, command) in commands.into_iter().enumerate() {
         let phrase = match command {
             MmlCommand::RepeatStart => {
@@ -621,7 +622,7 @@ fn normalize_repeat_ties(
                 next_connection = connections.next();
                 TiePhrase::new(vec![TieItem::Note(TieNote {
                     midi_note,
-                    ticks: Some(u128::from(duration_ticks)),
+                    ticks: duration_ticks,
                     quantize,
                     force_gate: connected || quantize != 100,
                     connected,
@@ -629,9 +630,11 @@ fn normalize_repeat_ties(
             }
             command => TiePhrase::new(vec![TieItem::Command(command)]),
         };
+
         let previous = std::mem::take(phrases.last_mut().unwrap());
         *phrases.last_mut().unwrap() = previous.join(phrase)?;
     }
+
     Ok(compile_tie_phrase(
         &phrases.pop().unwrap(),
         &mut std::collections::HashMap::new(),
@@ -714,16 +717,15 @@ fn duration_transform_cached(
                 final_tempo: Some(*clocks_per_tick),
                 ..DurationTransform::default()
             },
-            MmlCommand::Note { duration_ticks, .. } | MmlCommand::Rest { duration_ticks } => {
-                DurationTransform {
-                    input_tempo_ticks: u128::from(*duration_ticks),
-                    ..DurationTransform::default()
-                }
-            }
-            MmlCommand::SustainedNote { duration_ticks, .. } => DurationTransform {
+            MmlCommand::Note { duration_ticks, .. } => DurationTransform {
                 input_tempo_ticks: (*duration_ticks)?,
                 ..DurationTransform::default()
             },
+            MmlCommand::Rest { duration_ticks } => DurationTransform {
+                input_tempo_ticks: *duration_ticks,
+                ..DurationTransform::default()
+            },
+
             MmlCommand::Sequence {
                 commands,
                 play_count,
@@ -952,13 +954,13 @@ fn parse_note(
         midi_note
     };
 
-    let mut duration_ticks = parse_length_ticks(stream, note_ticks)?;
+    let mut duration_ticks = u128::from(parse_length_ticks(stream, note_ticks)?);
     // Extend duration with '&<len>'
     let mut is_connected = false;
     while parse_string(stream, "&").is_ok() {
         skip_whitespace(stream);
         if stream.peek().is_some_and(|c| c.is_ascii_digit()) {
-            duration_ticks += parse_length_ticks(stream, note_ticks)?;
+            duration_ticks += u128::from(parse_length_ticks(stream, note_ticks)?);
         } else {
             // A bare & ties to the next note instead of adding a length.
             is_connected = true;
@@ -969,7 +971,7 @@ fn parse_note(
     Ok(Some((
         MmlCommand::Note {
             midi_note,
-            duration_ticks,
+            duration_ticks: Some(duration_ticks),
         },
         is_connected,
     )))
@@ -980,13 +982,13 @@ fn parse_rest(stream: &mut CharStream, note_ticks: u32) -> Result<Option<MmlComm
         return Ok(None);
     }
 
-    let mut duration_ticks = parse_length_ticks(stream, note_ticks)?;
+    let mut duration_ticks = u128::from(parse_length_ticks(stream, note_ticks)?);
     while parse_string(stream, "&").is_ok() {
         skip_whitespace(stream);
         if !stream.peek().is_some_and(|c| c.is_ascii_digit()) {
             parse_error!(stream, "Tie '&' after a rest requires a length");
         }
-        duration_ticks += parse_length_ticks(stream, note_ticks)?;
+        duration_ticks += u128::from(parse_length_ticks(stream, note_ticks)?);
     }
 
     Ok(Some(MmlCommand::Rest { duration_ticks }))
@@ -1114,20 +1116,20 @@ mod tests {
         assert_eq!(parse_mml(mml).unwrap_err(), expected);
     }
 
-    fn note_commands(commands: &[MmlCommand]) -> Vec<(u32, u32)> {
+    fn note_commands(commands: &[MmlCommand]) -> Vec<(u32, u128)> {
         commands
             .iter()
             .filter_map(|cmd| match cmd {
                 MmlCommand::Note {
                     midi_note,
-                    duration_ticks,
+                    duration_ticks: Some(duration_ticks),
                 } => Some((*midi_note, *duration_ticks)),
                 _ => None,
             })
             .collect()
     }
 
-    fn rest_commands(commands: &[MmlCommand]) -> Vec<u32> {
+    fn rest_commands(commands: &[MmlCommand]) -> Vec<u128> {
         commands
             .iter()
             .filter_map(|cmd| match cmd {
@@ -1213,7 +1215,7 @@ mod tests {
     fn test_note_length() {
         let cmds = parse("C1 C2 C4 C8 C16");
         let notes = note_commands(&cmds);
-        let ticks: Vec<u32> = notes.iter().map(|(_, t)| *t).collect();
+        let ticks: Vec<u128> = notes.iter().map(|(_, t)| *t).collect();
         // whole=192, half=96, quarter=48, eighth=24, sixteenth=12
         assert_eq!(ticks, [192, 96, 48, 24, 12]);
     }
@@ -1276,10 +1278,23 @@ mod tests {
     fn test_rest_only() {
         let cmds = parse("R4 R8");
         assert_eq!(rest_commands(&cmds), [48, 24]);
-        assert_eq!(note_commands(&cmds), [] as [(u32, u32); 0]);
+        assert_eq!(note_commands(&cmds), [] as [(u32, u128); 0]);
     }
 
     // Tie & connection
+
+    #[test]
+    fn test_length_ties_cross_u32_boundary() {
+        // Start at the boundary instead of constructing millions of tied lengths.
+        let (note, _) = parse_note(&mut CharStream::new("C&192"), 4, u32::MAX)
+            .unwrap()
+            .unwrap();
+        let rest = parse_rest(&mut CharStream::new("R&192"), u32::MAX)
+            .unwrap()
+            .unwrap();
+        assert_eq!(note_commands(&[note]), [(60, 1_u128 << 32)]);
+        assert_eq!(rest_commands(&[rest]), [1_u128 << 32]);
+    }
 
     #[test]
     fn test_tie_extends_duration() {
@@ -1390,12 +1405,14 @@ mod tests {
             }
             size
         }
+
         let depth = 30;
         let mut mml = "D".to_string();
         for _ in 0..depth {
             mml = format!("[C D {mml} E C&]2");
         }
         mml.push_str(" D");
+
         let commands = parse(&mml);
         // A count of two also needs sharing: peeling one iteration must not
         // recursively duplicate the previously normalized middle phrase.
@@ -1652,7 +1669,7 @@ mod tests {
             cmds[10],
             MmlCommand::Note {
                 midi_note: 60,
-                duration_ticks: 48
+                duration_ticks: Some(48)
             }
         ));
     }

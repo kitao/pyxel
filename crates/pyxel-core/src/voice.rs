@@ -299,7 +299,7 @@ impl Vibrato {
 
 pub struct Glide {
     semitone_offset: f32,
-    duration_ticks: u32,
+    duration_ticks: u64,
     semitone_slope: f32,
     enabled: bool,
     pitch_multiplier: f32,
@@ -318,7 +318,7 @@ impl Glide {
 
     // Glide controls
 
-    pub fn set(&mut self, semitone_offset: f32, duration_ticks: u32) {
+    pub fn set(&mut self, semitone_offset: f32, duration_ticks: u64) {
         if semitone_offset != self.semitone_offset || duration_ticks != self.duration_ticks {
             self.semitone_offset = semitone_offset;
             self.duration_ticks = duration_ticks;
@@ -536,6 +536,7 @@ impl Voice {
         let mut blip_buf = blip_buf;
         let mut clock_offset = clock_offset;
         let mut clock_count = clock_count;
+
         // Finish a split synthesis event from the previous process chunk.
         if self.carryover_event_clocks > 0 {
             let process_clocks = self.carryover_event_clocks.min(clock_count);
@@ -1260,6 +1261,18 @@ mod tests {
     }
 
     #[test]
+    fn test_glide_follows_a_long_tied_note() {
+        let mut glide = Glide::new();
+        glide.set(12.0, 1_u64 << 33);
+        glide.enable();
+        glide.update_at((1_u64 << 32) as f32);
+        assert!(approx_eq(
+            glide.pitch_multiplier(),
+            std::f32::consts::SQRT_2
+        ));
+    }
+
+    #[test]
     fn test_glide_zero_duration() {
         let mut glide = Glide::new();
         glide.set(12.0, 0);
@@ -1368,6 +1381,7 @@ mod tests {
         let initial_multiplier = voice.glide.pitch_multiplier();
         voice.sample_clocks = 1000;
         voice.sample_remaining_clocks = 1000;
+
         voice.process(None, 0, 400);
         assert!(voice.glide.pitch_multiplier() < initial_multiplier);
     }
@@ -1379,6 +1393,7 @@ mod tests {
         voice.play_note(69.0, 1.0, 100);
         voice.sample_clocks = 1000;
         voice.sample_remaining_clocks = 1000;
+
         voice.process(None, 0, 100 + voice.interp_clocks + 1);
         assert_eq!(voice.remaining_note_clocks, 0);
         assert_eq!(voice.carryover_event_clocks, 0);

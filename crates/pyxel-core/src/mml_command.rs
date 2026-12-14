@@ -60,18 +60,13 @@ pub enum MmlCommand {
     },
 
     // Timeline events
+    // Direct and repeated ties can exceed one note's tick count. None holds indefinitely.
     Note {
         midi_note: u32,
-        duration_ticks: u32,
+        duration_ticks: Option<u128>,
     },
     Rest {
-        duration_ticks: u32,
-    },
-
-    // Same-pitch ties may span more ticks than one authored note, or hold forever.
-    SustainedNote {
-        midi_note: u32,
-        duration_ticks: Option<u128>,
+        duration_ticks: u128,
     },
 
     // Shared phrases keep normalized repeat boundaries independent of the count.
