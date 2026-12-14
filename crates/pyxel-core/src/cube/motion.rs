@@ -173,14 +173,14 @@ impl MotionChannel {
             )
     }
 
-    // Assumes `inputs` ascend — the glTF sampler contract, upheld by
-    // glb_parser (the only channel producer).
+    // Distinct glTF times can round to one frame. Keep the first pose at
+    // frame zero and use the last key at any shared positive frame.
     fn key_span(&self, frame: f32) -> Option<(usize, usize, f32)> {
         let key_count = self.inputs.len().min(self.values.len());
         if key_count == 0 {
             return None;
         }
-        if key_count == 1 || frame <= self.inputs[0] {
+        if key_count == 1 || frame <= 0.0 || (frame <= self.inputs[0] && frame < self.inputs[1]) {
             return Some((0, 0, 0.0));
         }
         if frame.is_nan() {
@@ -705,6 +705,19 @@ mod tests {
         assert_eq!(channel.key_span(30.0), Some((3, 3, 0.0)));
         assert_eq!(channel.key_span(f32::INFINITY), Some((3, 3, 0.0)));
         assert_eq!(channel.key_span(f32::NAN), Some((3, 3, 0.0)));
+    }
+
+    #[test]
+    fn test_step_sampling_selects_last_key_at_shared_positive_frame() {
+        let mut channel = translation_channel(MotionInterpolation::Step);
+        channel.inputs = vec![10.0, 10.0, 20.0];
+        if let MotionValues::Translations(values) = &mut channel.values {
+            values.push(zero_vec3());
+        }
+        assert_eq!(channel.sample_vec3(10.0_f32.next_down()).x, 0.0);
+        assert_eq!(channel.sample_vec3(10.0).x, 1.0);
+        assert_eq!(channel.sample_vec3(15.0).x, 1.0);
+        assert_eq!(channel.sample_vec3(20.0).x, 0.0);
     }
 
     #[test]

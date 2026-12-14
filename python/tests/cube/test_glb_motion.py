@@ -618,6 +618,22 @@ def test_from_glb_accepts_animation_times_rounded_to_same_frame(tmp_path):
     assert actor.transform.pos == Vec3(123, 0, 0)
 
 
+def test_motion_reaches_last_pose_when_positive_times_round_to_one_frame(tmp_path):
+    # Distinct f32 seconds map to the same f32 frame at 30 fps.
+    path = write_single_texture_motion_glb(
+        tmp_path / "rounded.glb", animation_times=(1.250001, 1.2500011)
+    )
+    mesh = Mesh.from_glb(str(path), fps=30.0)
+    motion = mesh.motions[0]
+    root = Node.from_mesh(mesh)
+    actor = root.find_by_name("actor")[0]
+
+    root.apply_motion(motion, motion.length, loop=False)
+    assert actor.transform.pos == Vec3.RIGHT
+    root.apply_motion(motion, motion.length, loop=True)
+    assert actor.transform.pos == Vec3.ZERO
+
+
 def test_from_glb_rejects_external_buffer(tmp_path):
     path = write_external_buffer_glb(tmp_path / "external_buffer.glb")
     with raises_exact(ValueError, "GLB external buffers are not supported"):
