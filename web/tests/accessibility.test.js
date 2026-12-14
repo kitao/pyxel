@@ -195,7 +195,7 @@ test("embedded runtime frames have accessible names", () => {
   }
 });
 
-test("MML Studio toggles expose their state and channel names", () => {
+test("MML Studio toggles expose their state, action and channel", () => {
   const source = read("mml-studio", "index.html");
   const actions = [
     "loop",
@@ -216,9 +216,10 @@ test("MML Studio toggles expose their state and channel names", () => {
     const initialState = action === "loop" ? "true" : "false";
     assert.match(openingTag, new RegExp(`aria-pressed="${initialState}"`));
     if (action !== "loop") {
-      assert.match(
-        openingTag,
-        new RegExp(`aria-label="(?:Solo|Mute) channel ${action.at(-1)}"`),
+      const label = action.startsWith("solo") ? "Solo" : "Mute";
+      assert.equal(
+        openingTag.match(/aria-label="([^"]*)"/)?.[1],
+        `${label} channel ${action.at(-1)}`,
       );
     }
   }
