@@ -17,7 +17,7 @@
 
         project_files = js.parent._project.files.to_py()
         for path, b64_content in project_files.items():
-            if '..' in path.split('/'):
+            if path in ('main.py', 'my_resource.pyxres') or '..' in path.split('/'):
                 continue
             if '/' in path:
                 os.makedirs(os.path.dirname(path), exist_ok=True)

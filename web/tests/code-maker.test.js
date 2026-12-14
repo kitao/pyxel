@@ -56,6 +56,41 @@ test("Gist loading selects a unique project by its archive contents", async () =
   assert.deepEqual(loaded, ["my-game"]);
 });
 
+test("Code Maker exports each edited file once and keeps nested files", async () => {
+  const archive = new Map();
+  const build = loadNamedFunction(source, "buildArchiveBlob", {
+    JSZip: class {
+      file(path, value) {
+        assert.ok(!archive.has(path), path);
+        archive.set(path, value);
+      }
+      generateAsync() {
+        return archive;
+      }
+    },
+    window: {
+      _project: {
+        name: "game",
+        code: "print(1)",
+        resource: "AQI=",
+        files: {
+          "main.py": "old",
+          "my_resource.pyxres": "old",
+          ".pyxapp_startup_script": "old",
+          "lib/main.py": "Aw==",
+        },
+      },
+    },
+    sanitizeProjectName: (name) => name,
+    base64ToUint8: (value) => Buffer.from(value, "base64"),
+  });
+  const files = await build();
+  assert.equal(files.get("game/main.py"), "print(1)");
+  assert.equal(files.get("game/.pyxapp_startup_script"), "main.py");
+  assert.deepEqual(files.get("game/my_resource.pyxres"), Buffer.from([1, 2]));
+  assert.deepEqual(files.get("game/lib/main.py"), Buffer.from([3]));
+});
+
 test("Code Maker imports only the folder containing both project files", async () => {
   const files = {
     "project/main.py": { async: async () => new Uint8Array() },
@@ -632,42 +667,68 @@ test("Code Maker stops Run, File and Gist when resource saving fails", async () 
   }
 });
 
-test("Code Maker does not fall back to downloading after a file write fails", async () => {
-  const calls = [];
-  const save = loadNamedFunction(source, "saveToFile", {
-    window: {
-      _project: { name: "project" },
-      showSaveFilePicker: async () => ({
-        name: "project.zip",
-        createWritable: async () => ({
-          write: async () => {
-            throw new Error("disk full");
-          },
-          close: () => calls.push("close"),
-        }),
-      }),
-    },
-    copyCodeToProject() {},
-    copyResourceToProject: async () => {},
-    sanitizeProjectName: (name) => name,
-    buildArchiveBlob: async () => {
-      calls.push("archive");
-      return new Uint8Array();
-    },
-    alert: (message) => calls.push(message),
-    document: {
-      createElement: () => {
-        calls.push("download");
-        return { click() {} };
+for (const [stage, errorName] of [
+  ["resource save", "AbortError"],
+  ["file picker", "AbortError"],
+  ["file picker", "NotAllowedError"],
+  ["archive", "AbortError"],
+  ["createWritable", "AbortError"],
+  ["write", "AbortError"],
+  ["write", "Error"],
+  ["close", "AbortError"],
+]) {
+  test(`Code Maker handles ${errorName} during ${stage} without a fallback download`, async () => {
+    const calls = [];
+    const step = async (name, result) => {
+      calls.push(name);
+      if (name === stage) {
+        throw new DOMException("save interrupted", errorName);
+      }
+      return result;
+    };
+    const save = loadNamedFunction(source, "saveToFile", {
+      window: {
+        _project: { name: "project" },
+        showSaveFilePicker: () =>
+          step("file picker", {
+            name: "project.zip",
+            createWritable: () =>
+              step("createWritable", {
+                write: () => step("write"),
+                close: () => step("close"),
+              }),
+          }),
       },
-      body: { appendChild() {}, removeChild() {} },
-    },
-    URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
-    setTimeout: (fn) => fn(),
+      copyCodeToProject() {},
+      copyResourceToProject: () => step("resource save"),
+      sanitizeProjectName: (name) => name,
+      buildArchiveBlob: () => step("archive", new Uint8Array()),
+      alert: (message) => calls.push(message),
+      document: {
+        createElement: () => {
+          calls.push("download");
+          return { click() {} };
+        },
+        body: { appendChild() {}, removeChild() {} },
+      },
+      URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
+      setTimeout: (fn) => fn(),
+    });
+    await save();
+    const canceled = stage === "file picker" && errorName === "AbortError";
+    const steps = [
+      "resource save",
+      "file picker",
+      "archive",
+      "createWritable",
+      "write",
+      "close",
+    ];
+    const expected = steps.slice(0, steps.indexOf(stage) + 1);
+    if (!canceled) expected.push("Save failed: save interrupted");
+    assert.deepEqual(calls, expected);
   });
-  await save();
-  assert.deepEqual(calls, ["archive", "Save failed: disk full"]);
-});
+}
 
 test("Code Maker waits for every pending editor reset before saving resources", async () => {
   const calls = [];

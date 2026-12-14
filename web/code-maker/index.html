@@ -587,26 +587,35 @@
           copyCodeToProject();
           await copyResourceToProject();
 
+          let handle;
           if (window.showSaveFilePicker) {
-            const handle = await window.showSaveFilePicker({
-              suggestedName: `${window._project.name}.zip`,
-              types: [
-                {
-                  description: "ZIP",
-                  accept: { "application/zip": [".zip"] },
-                },
-              ],
-            });
+            try {
+              handle = await window.showSaveFilePicker({
+                suggestedName: `${window._project.name}.zip`,
+                types: [
+                  {
+                    description: "ZIP",
+                    accept: { "application/zip": [".zip"] },
+                  },
+                ],
+              });
+            } catch (e) {
+              if (e.name === "AbortError") return;
+              throw e;
+            }
             window._project.name = sanitizeProjectName(
               handle.name.replace(/\.zip$/i, ""),
             );
+          }
+
+          const blob = await buildArchiveBlob();
+          if (handle) {
             const writable = await handle.createWritable();
-            await writable.write(await buildArchiveBlob());
+            await writable.write(blob);
             await writable.close();
             return;
           }
 
-          const blob = await buildArchiveBlob();
           const a = document.createElement("a");
           a.href = URL.createObjectURL(blob);
           a.download = `${window._project.name}.zip`;
@@ -615,9 +624,7 @@
           document.body.removeChild(a);
           setTimeout(() => URL.revokeObjectURL(a.href), 3000);
         } catch (e) {
-          if (e.name !== "AbortError") {
-            alert(`Save failed: ${e.message}`);
-          }
+          alert(`Save failed: ${e.message}`);
         }
       }
 
@@ -1419,6 +1426,12 @@ pyxel.utils._normalize_python_source_encoding(source)
         const prefix = sanitizeProjectName(window._project.name);
         window._project.name = prefix;
         for (const [path, b64] of Object.entries(window._project.files)) {
+          if (
+            path === "main.py" ||
+            path === "my_resource.pyxres" ||
+            path === ".pyxapp_startup_script"
+          )
+            continue;
           archive.file(`${prefix}/${path}`, base64ToUint8(b64));
         }
         archive.file(`${prefix}/.pyxapp_startup_script`, "main.py");
