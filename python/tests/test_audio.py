@@ -150,12 +150,15 @@ class TestGenBgm:
         for channel in mml:
             sound = pyxel.Sound()
             sound.mml(channel)
-            if sound.total_sec() > 0:
-                durations.append(sound.total_sec())
-        # Active eight-bar channels share a duration; allow f32 seconds rounding.
-        assert durations == pytest.approx(
-            [reference.total_sec()] * len(durations), rel=0, abs=1e-5
-        )
+            durations.append(sound.total_sec())
+        # Allow f32 rounding of the eight-bar duration. Only instr=3 uses channel four.
+        duration = pytest.approx(reference.total_sec(), rel=0, abs=1e-5)
+        assert durations == [
+            duration,
+            duration,
+            duration,
+            duration if instr == 3 else 0,
+        ]
 
     def test_transpose_changes_output(self):
         result_default = pyxel.gen_bgm(0, 0, 3, 42)
