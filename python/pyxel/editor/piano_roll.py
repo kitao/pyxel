@@ -129,7 +129,7 @@ class PianoRoll(Widget):
         # Draw cursor or playback position
         play_pos = pyxel.play_pos(0)
         if play_pos is not None:
-            x = round(play_pos[1] * 120 / self.speed_var) * 4 + 31
+            x = int(play_pos[1] * 120 / self.speed_var) * 4 + 31
             pyxel.rect(x, self.y, 3, self.height, PIANO_ROLL_CURSOR_PLAY_COLOR)
         elif self.field_cursor.y == 0:
             x = self.field_cursor.x * 4 + 31

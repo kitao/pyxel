@@ -1171,6 +1171,22 @@ class TestSoundEditor:
         assert keyboard._mouse_note == note
 
     @pytest.mark.parametrize(
+        "sec,key_y,cursor_x", [(0.20, 96, 31), (0.25, 89, 35), (0.45, 89, 35)]
+    )
+    def test_playback_highlights_the_current_note(
+        self, sound_editor, monkeypatch, sec, key_y, cursor_x
+    ):
+        # At speed 30, C2 and E2 each last a quarter of a second.
+        pyxel.sounds[0].set("c2e2", "s", "3", "n", 30)
+        sound_editor.refresh_resource()
+        monkeypatch.setattr(pyxel, "play_pos", lambda ch: (0, sec))
+
+        sound_editor._piano_keyboard.trigger_event("draw")
+        sound_editor._piano_roll.trigger_event("draw")
+        assert pyxel.pget(25, key_y) == 14
+        assert pyxel.pget(cursor_x, 26) == 14
+
+    @pytest.mark.parametrize(
         "field,values,expected",
         [
             ("tones", [0, 1, 2, 3, 4, 9, 255], "TSPN???"),
