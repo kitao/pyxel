@@ -730,15 +730,19 @@
   async function compileRole(collision) {
     const detached = [];
     const roots = [];
+    const containsCollision = new Map();
+
+    function hasCollision(node) {
+      if (node[COLLISION]) return true;
+      if (!(node instanceof Group)) return false;
+      if (!containsCollision.has(node))
+        containsCollision.set(node, node.children.some(hasCollision));
+      return containsCollision.get(node);
+    }
+
     function visit(node, insideCollision = false) {
       const inside = insideCollision || !!node[COLLISION];
-      const contains =
-        node instanceof Group &&
-        node.children.some(
-          (child) =>
-            child[COLLISION] || (child instanceof Group && hasCollision(child)),
-        );
-      const keep = collision ? inside || contains : !inside;
+      const keep = collision ? inside || hasCollision(node) : !inside;
       if (!keep) {
         const object = node.mesh;
         if (node.parent === "root") {
@@ -758,15 +762,8 @@
         for (const child of node.children) visit(child, inside);
     }
 
-    function hasCollision(group) {
-      return group.children.some(
-        (child) =>
-          child[COLLISION] || (child instanceof Group && hasCollision(child)),
-      );
-    }
-
-    for (const node of Outliner.root) visit(node);
     try {
+      for (const node of Outliner.root) visit(node);
       return await Codecs.gltf.compile({
         encoding: "binary",
         scale: 1,
