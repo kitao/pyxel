@@ -168,13 +168,58 @@ class TestBltm:
 
 
 class TestBlt3d:
+    @pytest.mark.parametrize("tilemap", [False, True])
+    @pytest.mark.parametrize("left", [0, 31, 32, 33, 65])
+    def test_overhead_view_preserves_pixel_centers(self, tilemap, left):
+        image = pyxel.Image(80, 8)
+        for y in range(8):
+            for x in range(80):
+                image.pset(x, y, (x + 3 * y + x // 8) % 16)
+        tiles = pyxel.Tilemap(10, 1, image)
+        for x in range(10):
+            tiles.pset(x, 0, (9 - x, 0))
+
+        # From four units up, a 90-degree vertical field spans eight units.
+        # With square pixels the 80 columns span 80 units, even after clipping.
+        target = pyxel.Image(80, 8)
+        target.cls(1)
+        target.clip(left, 0, 80 - left, 8)
+        draw = target.bltm3d if tilemap else target.blt3d
+        draw(0, 0, 80, 8, tiles if tilemap else image, (39.5, 3.5, 4), (0, 0, 0), 90)
+        target.clip()
+        for y in range(8):
+            for x in range(80):
+                sx = (9 - x // 8) * 8 + x % 8 if tilemap else x
+                expected = 1 if x < left else image.pget(sx, y)
+                assert target.pget(x, y) == expected
+
+    def test_rotated_view_samples_near_and_far_landmarks(self):
+        image = pyxel.Image(64, 64)
+        # Facing +X at 45 degrees, the center ray travels ten units along +X.
+        # A quarter turn of roll puts the far side on the left. At three pixels
+        # from center the distance scales by (1 + 2/3) / (1 - 2/3) or its inverse.
+        image.pset(62, 32, 1)
+        image.pset(22, 32, 2)
+        image.pset(14, 32, 3)
+        target = pyxel.Image(9, 9)
+        target.blt3d(0, 0, 9, 9, image, (12, 32, 10), (45, 90, 90), 90)
+        assert [target.pget(x, 4) for x in (1, 4, 7)] == [1, 2, 3]
+
+    def test_horizontal_view_leaves_sky_and_horizon_untouched(self):
+        image = pyxel.Image(64, 128)
+        image.cls(7)
+        target = pyxel.Image(9, 9)
+        target.cls(2)
+        target.blt3d(0, 0, 9, 9, image, (32, 64, 8), (90, 0, 0), 90)
+        assert [target.pget(4, y) for y in range(9)] == [2] * 5 + [7] * 4
+
     def test_blt3d_with_image_instance(self):
         pyxel.cls(0)
         img = pyxel.Image(16, 16)
         img.cls(0)
         img.rect(0, 0, 16, 16, 5)
         pyxel.blt3d(0, 0, 160, 120, img, (0, 0, 10), (0, 30, 0))
-        assert any(pyxel.pget(x, y) == 5 for x in range(160) for y in range(120))
+        assert 5 in bytes(pyxel.screen.data_ptr())
 
     def test_bltm3d_with_tilemap_instance(self):
         pyxel.cls(0)
@@ -185,19 +230,19 @@ class TestBlt3d:
         tm.rect(0, 0, 8, 8, (0, 0))
 
         pyxel.bltm3d(0, 0, 160, 120, tm, (0, 0, 10), (0, 30, 0))
-        assert any(pyxel.pget(x, y) == 14 for x in range(160) for y in range(120))
+        assert 14 in bytes(pyxel.screen.data_ptr())
 
     def test_blt3d_with_fov(self):
         pyxel.cls(0)
         pyxel.images[0].cls(0)
         pyxel.images[0].rect(0, 0, 16, 16, 9)
         pyxel.blt3d(0, 0, 160, 120, 0, (0, 0, 10), (0, 30, 0), fov=60.0)
-        narrow = [pyxel.pget(x, y) for x in range(160) for y in range(120)]
+        narrow = bytes(pyxel.screen.data_ptr())
 
         pyxel.cls(0)
         pyxel.blt3d(0, 0, 160, 120, 0, (0, 0, 10), (0, 30, 0), fov=90.0)
-        wide = [pyxel.pget(x, y) for x in range(160) for y in range(120)]
-        assert 9 in narrow
+        wide = bytes(pyxel.screen.data_ptr())
+        assert 9 in narrow and 9 in wide
         assert wide != narrow
 
     def test_blt3d_with_colkey(self):
@@ -205,8 +250,7 @@ class TestBlt3d:
         pyxel.images[0].cls(0)
         pyxel.images[0].rect(0, 0, 8, 8, 7)
         pyxel.blt3d(0, 0, 160, 120, 0, (0, 0, 10), (0, 30, 0), colkey=0)
-        assert any(pyxel.pget(x, y) == 7 for x in range(160) for y in range(120))
-        assert not any(pyxel.pget(x, y) == 0 for x in range(160) for y in range(120))
+        assert set(bytes(pyxel.screen.data_ptr())) == {3, 7}
 
     @pytest.mark.parametrize("draw", [pyxel.blt3d, pyxel.bltm3d])
     def test_fov_and_colkey(self, draw):
