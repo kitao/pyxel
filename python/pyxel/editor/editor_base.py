@@ -64,7 +64,7 @@ class EditorBase(Widget):
         self._history_index += 1
 
     def add_history(self, data):
-        self._history_list = self._history_list[: self._history_index]
+        del self._history_list[self._history_index :]
         self._history_list.append(data)
         self._history_index += 1
 

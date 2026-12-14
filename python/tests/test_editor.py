@@ -12,6 +12,7 @@ from _capture import (  # type: ignore[reportMissingImports]
     collect_editor_results,
     run_editor_subprocess,
 )
+from pyxel.editor.editor_base import EditorBase
 from pyxel.editor.field_cursor import FieldCursor
 from pyxel.editor.image_editor import ImageEditor
 from pyxel.editor.image_viewer import ImageViewer
@@ -45,6 +46,31 @@ def _param_id(editor, palette_count):
 
 
 class TestEditor:
+    def test_new_edit_after_undo_replaces_only_the_redo_branch(self):
+        parent = Widget(None, 0, 0, 240, 180)
+        parent.new_var("help_message_var", "")
+        editor = EditorBase(parent)
+        undone = []
+        redone = []
+        editor.add_event_listener("undo", undone.append)
+        editor.add_event_listener("redo", redone.append)
+
+        for edit in ("a", "b", "c"):
+            editor.add_history(edit)
+        editor.undo()
+        editor.undo()
+        editor.add_history("d")
+        assert not editor.can_redo
+
+        editor.undo()
+        editor.undo()
+        assert undone == ["c", "b", "d", "a"]
+        assert not editor.can_undo
+        editor.redo()
+        editor.redo()
+        assert redone == ["a", "d"]
+        assert not editor.can_redo
+
     def test_direct_image_survives_tilemap_refresh_and_bank_switch(self, monkeypatch):
         original = pyxel.tilemaps[0]
         dimensions = pyxel.width, pyxel.height
