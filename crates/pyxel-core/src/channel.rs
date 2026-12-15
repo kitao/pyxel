@@ -855,8 +855,8 @@ impl Channel {
         self.is_playing && self.playing_pcm
     }
 
-    pub(crate) fn total_elapsed_clocks(&self) -> u64 {
-        self.total_elapsed_clocks
+    pub(crate) fn remaining_note_clocks(&self) -> Option<u64> {
+        self.is_playing.then_some(self.note_duration_clocks)
     }
 }
 

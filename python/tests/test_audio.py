@@ -187,13 +187,15 @@ for seed in range(16):
     pyxel.stop()
 """
 
+        env = {**os.environ, "SDL_AUDIODRIVER": "dummy"}
+        env.pop("PYXEL_HEADLESS_STEP", None)
         result = subprocess.run(
             [sys.executable, "-B", "-c", code],
             capture_output=True,
             text=True,
             timeout=15,
             check=False,
-            env={**os.environ, "SDL_AUDIODRIVER": "dummy"},
+            env=env,
         )
         assert result.returncode == 0, result.stdout + result.stderr
         assert "Failed to initialize audio device" not in result.stdout

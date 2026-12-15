@@ -1693,28 +1693,30 @@ pyxel.save(${JSON.stringify(filename)})
 
         await setupIframes();
 
-        const params = new URL(location.href).searchParams;
-        const gistParam = params.get("gist");
-        const githubParam = params.get("github");
-        const urlParam = params.get("url");
-        let pending;
-        if (gistParam) {
-          pending = loadFromGist(gistParam);
-        } else if (githubParam) {
-          pending = loadFromGitHubShare(
-            githubParam,
-            params.get("ref"),
-            params.get("sha"),
-          );
-        } else if (urlParam) {
-          pending = loadFromUrl(urlParam);
-        }
-        const load = window._projectLoad;
-        try {
-          await pending;
-        } catch (e) {
-          if (load === window._projectLoad) {
-            alert(`Load failed: ${e.message}`);
+        if (initialLoad === window._projectLoad) {
+          const params = new URL(location.href).searchParams;
+          const gistParam = params.get("gist");
+          const githubParam = params.get("github");
+          const urlParam = params.get("url");
+          let pending;
+          if (gistParam) {
+            pending = loadFromGist(gistParam);
+          } else if (githubParam) {
+            pending = loadFromGitHubShare(
+              githubParam,
+              params.get("ref"),
+              params.get("sha"),
+            );
+          } else if (urlParam) {
+            pending = loadFromUrl(urlParam);
+          }
+          const load = window._projectLoad;
+          try {
+            await pending;
+          } catch (e) {
+            if (load === window._projectLoad) {
+              alert(`Load failed: ${e.message}`);
+            }
           }
         }
 

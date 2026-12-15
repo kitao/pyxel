@@ -7,6 +7,8 @@
 - Fixed old button presses and releases recurring after 2³² frames
 - Fixed stale mouse coordinates after resizing the screen
 - Preserved window position and size across headless resets
+- Fixed delays after short PCM sounds in a playlist
+- Kept Code Maker from overwriting a project selected during startup
 - Clarified setup instructions, export names, and Spanish audio terms
 
 ## 3.0.7

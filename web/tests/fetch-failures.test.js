@@ -649,11 +649,9 @@ for (const scope of ["local", "dialog", "starter", "shared URL"]) {
         onPyxelReady: () => {
           initialized = true;
         },
+        // A superseded starter must not launch the shared URL after a later selection.
         location: {
-          href:
-            scope === "shared URL"
-              ? "https://example.test/?url=https://example.test/project.zip"
-              : "https://example.test/",
+          href: "https://example.test/?url=https://example.test/project.zip",
         },
       };
       for (const name of ["loadProject", "loadFromUrl", "loadInitialFiles"]) {

@@ -10,8 +10,8 @@ use hound::{SampleFormat, WavSpec, WavWriter};
 use crate::channel::{Channel, RcChannel};
 use crate::pyxel::{self, Pyxel};
 use crate::settings::{
-    AUDIO_BUFFER_SAMPLES, AUDIO_CLOCKS_PER_SAMPLE, AUDIO_CLOCK_RATE, AUDIO_RENDER_STEP_SAMPLES,
-    AUDIO_SAMPLE_BITS, AUDIO_SAMPLE_RATE, NUM_CHANNELS,
+    AUDIO_BUFFER_SAMPLES, AUDIO_CLOCK_RATE, AUDIO_RENDER_STEP_SAMPLES, AUDIO_SAMPLE_BITS,
+    AUDIO_SAMPLE_RATE, NUM_CHANNELS,
 };
 use crate::sound::RcSound;
 use crate::{platform, utils};
@@ -23,8 +23,7 @@ pub struct AudioLock;
 
 struct AudioStreamRenderer {
     blip_buf: BlipBuf,
-    // Per-channel sample offsets within a render step; usize::MAX skips PCM mixing.
-    pcm_mix_starts: Vec<usize>,
+    pcm_channels: Vec<usize>,
 }
 
 impl AudioLock {
@@ -51,19 +50,13 @@ impl AudioStreamRenderer {
 
         Self {
             blip_buf,
-            pcm_mix_starts: vec![usize::MAX; NUM_CHANNELS as usize],
+            pcm_channels: Vec::with_capacity(NUM_CHANNELS as usize),
         }
     }
 
     fn render(&mut self, out: &mut [i16]) {
         let channels = pyxel::channels();
-        self.pcm_mix_starts.resize(channels.len(), usize::MAX);
-        Audio::render_samples_with_mix_starts(
-            &channels,
-            &mut self.blip_buf,
-            out,
-            &mut self.pcm_mix_starts,
-        );
+        Audio::render_samples_with_pcm(&channels, &mut self.blip_buf, out, &mut self.pcm_channels);
     }
 }
 
@@ -110,15 +103,14 @@ impl Audio {
     }
 
     pub fn render_samples(channels: &[RcChannel], blip_buf: &mut BlipBuf, out: &mut [i16]) {
-        let mut pcm_mix_starts = vec![usize::MAX; channels.len()];
-        Self::render_samples_with_mix_starts(channels, blip_buf, out, &mut pcm_mix_starts);
+        Self::render_samples_with_pcm(channels, blip_buf, out, &mut Vec::new());
     }
 
-    fn render_samples_with_mix_starts(
+    fn render_samples_with_pcm(
         channels: &[RcChannel],
         blip_buf: &mut BlipBuf,
         out: &mut [i16],
-        pcm_mix_starts: &mut [usize],
+        pcm_channels: &mut Vec<usize>,
     ) {
         let mut written = blip_buf.read_samples(out, false);
         if written > 0 {
@@ -126,88 +118,72 @@ impl Audio {
         }
 
         while written < out.len() {
-            pcm_mix_starts.fill(usize::MAX);
+            pcm_channels.clear();
             let mut target_samples = ((out.len() - written) as u32).min(AUDIO_RENDER_STEP_SAMPLES);
+            let mut note_clocks = u64::MAX;
             let mut needs_blip = false;
-            let mut needs_pcm = false;
 
             for (i, ch) in channels.iter().enumerate() {
                 let mut channel = audio_mut!(ch);
                 channel.prepare_sound();
                 needs_blip |= channel.needs_blip_processing();
                 if channel.is_playing_pcm() {
-                    needs_pcm = true;
-                    pcm_mix_starts[i] = 0;
+                    pcm_channels.push(i);
                     target_samples = target_samples
                         .min(channel.pcm_samples_until_mode_change(target_samples as usize) as u32);
+                } else if let Some(clocks) = channel.remaining_note_clocks() {
+                    note_clocks = note_clocks.min(clocks);
                 }
             }
 
-            let step_start = written;
-            let clocks = match blip_buf
-                .clocks_needed(target_samples)
-                .expect("blip_buf capacity must not be exceeded")
-            {
-                0 => AUDIO_CLOCKS_PER_SAMPLE,
-                clocks => clocks,
-            };
-
+            // A note can lead into a single PCM sample followed by another note.
+            // End this step at the first sample boundary on or after the note ends.
+            let clocks = Self::step_clocks(blip_buf, target_samples, note_clocks);
             if needs_blip {
-                for (i, ch) in channels.iter().enumerate() {
+                for ch in channels {
                     let mut channel = audio_mut!(ch);
                     if channel.needs_blip_processing() {
-                        let was_playing_pcm = channel.is_playing_pcm();
-                        let elapsed_before = channel.total_elapsed_clocks();
                         channel.process(Some(blip_buf), clocks);
-
-                        // Start PCM at its transition sample, not the beginning of this render step.
-                        if !was_playing_pcm && channel.is_playing_pcm() {
-                            let consumed_clocks = channel
-                                .total_elapsed_clocks()
-                                .saturating_sub(elapsed_before)
-                                .min(u64::from(clocks))
-                                as u32;
-                            pcm_mix_starts[i] =
-                                Self::samples_for_clocks(blip_buf, consumed_clocks, target_samples);
-                            needs_pcm = true;
-                        }
                     }
                 }
             }
 
+            let step_start = written;
             blip_buf
                 .end_frame(clocks)
                 .expect("blip_buf capacity must not be exceeded");
             written += blip_buf.read_samples(&mut out[written..], false);
 
-            if needs_pcm {
-                Self::mix_pcm_channels_from(
-                    channels,
-                    &mut out[step_start..written],
-                    pcm_mix_starts,
-                );
+            for &i in pcm_channels.iter() {
+                audio_mut!(channels[i]).mix_pcm(&mut out[step_start..written]);
             }
         }
     }
 
-    fn samples_for_clocks(blip_buf: &BlipBuf, clocks: u32, max_samples: u32) -> usize {
-        let mut low = 0;
-        let mut high = max_samples;
+    fn step_clocks(blip_buf: &BlipBuf, samples: u32, note_clocks: u64) -> u32 {
+        let clocks_needed = |count| {
+            blip_buf
+                .clocks_needed(count)
+                .expect("blip_buf capacity must not be exceeded")
+        };
+        let mut clocks = clocks_needed(samples);
+        if u64::from(clocks) <= note_clocks {
+            return clocks;
+        }
 
+        let mut low = 1;
+        let mut high = samples;
         while low < high {
             let mid = u32::midpoint(low, high);
-            if blip_buf
-                .clocks_needed(mid)
-                .expect("blip_buf capacity must not be exceeded")
-                < clocks
-            {
+            let mid_clocks = clocks_needed(mid);
+            if u64::from(mid_clocks) < note_clocks {
                 low = mid + 1;
             } else {
                 high = mid;
+                clocks = mid_clocks;
             }
         }
-
-        low as usize
+        clocks
     }
 
     fn mix_pcm_channels(channels: &[RcChannel], out: &mut [i16]) {
@@ -215,19 +191,6 @@ impl Audio {
             let mut channel = audio_mut!(ch);
             if channel.is_playing_pcm() {
                 channel.mix_pcm(out);
-            }
-        }
-    }
-
-    fn mix_pcm_channels_from(channels: &[RcChannel], out: &mut [i16], starts: &[usize]) {
-        for (ch, &start) in channels.iter().zip(starts) {
-            if start >= out.len() {
-                continue;
-            }
-
-            let mut channel = audio_mut!(ch);
-            if channel.is_playing_pcm() {
-                channel.mix_pcm(&mut out[start..]);
             }
         }
     }
@@ -539,7 +502,7 @@ mod tests {
         let sounds = vec![note_sound(), pcm, note_sound_with_note(12)];
 
         let whole = render_in_chunks(sounds.clone(), 512, 512);
-        let split = render_in_chunks(sounds, 512, 32);
+        let split = render_in_chunks(sounds, 512, 1);
         assert_eq!(
             whole
                 .iter()

@@ -320,7 +320,7 @@ const BASS_PATTERNS: [(&str, &str); 8] = [
 ];
 
 // 16-step drum trigger patterns:
-// '0' = Rest, other digits are drum keys (mapped in notes_to_mml)
+// '0' = no new trigger, other digits are drum keys (mapped in notes_to_mml)
 const DRUM_PATTERNS: [(&str, &str); 8] = [
     ("1000000000001000", "1000000000001030"),
     ("1000001000001000", "1000001000007750"),
