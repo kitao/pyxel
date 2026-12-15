@@ -275,18 +275,18 @@
       "uk": "Введення каналів"
     },
     "channels_body": {
-      "en": "Enter MML notation into the CH1-CH4 text fields. For example, entering {0} plays the notes Do-Re-Mi. Both uppercase and lowercase letters are accepted. Each channel has SOLO and MUTE buttons:",
-      "cn": "在 CH1～CH4 文本框中输入 MML 记法。例如，输入 {0} 将播放 Do-Re-Mi 音符。大小写均可。每个通道有 SOLO 和 MUTE 按钮：",
-      "de": "Geben Sie MML-Notation in die Textfelder CH1–CH4 ein. Zum Beispiel spielt die Eingabe von {0} die Noten Do-Re-Mi. Groß- und Kleinschreibung werden akzeptiert. Jeder Kanal hat SOLO- und MUTE-Schaltflächen:",
-      "es": "Ingrese notación MML en los campos de texto CH1-CH4. Por ejemplo, ingresar {0} reproduce las notas Do-Re-Mi. Se aceptan mayúsculas y minúsculas. Cada canal tiene botones SOLO y MUTE:",
-      "fr": "Entrez la notation MML dans les champs texte CH1-CH4. Par exemple, saisir {0} joue les notes Do-Ré-Mi. Les majuscules et minuscules sont acceptées. Chaque canal a des boutons SOLO et MUTE :",
-      "it": "Inserire la notazione MML nei campi di testo CH1-CH4. Ad esempio, inserendo {0} si riproducono le note Do-Re-Mi. Sono accettate sia maiuscole che minuscole. Ogni canale ha pulsanti SOLO e MUTE:",
-      "ja": "CH1〜CH4 のテキスト欄に MML 記法を入力します。例えば {0} と入力するとド・レ・ミが再生されます。大文字・小文字のどちらでも入力可能です。各チャンネルには SOLO と MUTE ボタンがあります：",
-      "ko": "CH1~CH4 텍스트 필드에 MML 기보법을 입력하세요. 예를 들어 {0}를 입력하면 도-레-미가 재생됩니다. 대소문자 모두 사용 가능합니다. 각 채널에는 SOLO와 MUTE 버튼이 있습니다:",
-      "pt": "Insira notação MML nos campos de texto CH1-CH4. Por exemplo, inserir {0} reproduz as notas Dó-Ré-Mi. Letras maiúsculas e minúsculas são aceitas. Cada canal tem botões SOLO e MUTE:",
-      "ru": "Вводите MML-нотацию в текстовые поля CH1–CH4. Например, ввод {0} воспроизводит ноты До-Ре-Ми. Принимаются как заглавные, так и строчные буквы. Каждый канал имеет кнопки SOLO и MUTE:",
-      "tr": "CH1-CH4 metin alanlarına MML notasyonu girin. Örneğin {0} girişi Do-Re-Mi notalarını çalar. Büyük ve küçük harfler kabul edilir. Her kanalda SOLO ve MUTE düğmeleri vardır:",
-      "uk": "Введіть MML-нотацію в текстові поля CH1–CH4. Наприклад, введення {0} відтворює ноти До-Ре-Мі. Приймаються як великі, так і малі літери. Кожен канал має кнопки SOLO та MUTE:"
+      "en": "Enter MML notation into the CH1-CH4 text fields. For example, enter {0} and press PLAY to hear the notes Do-Re-Mi. Both uppercase and lowercase letters are accepted. Each channel has SOLO and MUTE buttons:",
+      "cn": "在 CH1～CH4 文本框中输入 MML 记法。例如，输入 {0} 后点击 PLAY，即可听到 Do-Re-Mi。大小写均可。每个通道有 SOLO 和 MUTE 按钮：",
+      "de": "Geben Sie MML-Notation in die Textfelder CH1–CH4 ein. Geben Sie zum Beispiel {0} ein und drücken Sie PLAY, um die Noten Do-Re-Mi zu hören. Groß- und Kleinschreibung werden akzeptiert. Jeder Kanal hat SOLO- und MUTE-Schaltflächen:",
+      "es": "Ingrese notación MML en los campos de texto CH1-CH4. Por ejemplo, ingrese {0} y pulse PLAY para escuchar las notas Do-Re-Mi. Se aceptan mayúsculas y minúsculas. Cada canal tiene botones SOLO y MUTE:",
+      "fr": "Entrez la notation MML dans les champs texte CH1-CH4. Par exemple, saisissez {0} et cliquez sur PLAY pour entendre les notes Do-Ré-Mi. Les majuscules et minuscules sont acceptées. Chaque canal a des boutons SOLO et MUTE :",
+      "it": "Inserire la notazione MML nei campi di testo CH1-CH4. Ad esempio, inserire {0} e premere PLAY per ascoltare le note Do-Re-Mi. Sono accettate sia maiuscole che minuscole. Ogni canale ha pulsanti SOLO e MUTE:",
+      "ja": "CH1〜CH4 のテキスト欄に MML 記法を入力します。例えば {0} と入力して PLAY を押すと、ド・レ・ミが再生されます。大文字・小文字のどちらでも入力可能です。各チャンネルには SOLO と MUTE ボタンがあります：",
+      "ko": "CH1~CH4 텍스트 필드에 MML 기보법을 입력하세요. 예를 들어 {0}를 입력하고 PLAY 버튼을 누르면 도-레-미가 재생됩니다. 대소문자 모두 사용 가능합니다. 각 채널에는 SOLO와 MUTE 버튼이 있습니다:",
+      "pt": "Insira notação MML nos campos de texto CH1-CH4. Por exemplo, insira {0} e pressione PLAY para ouvir as notas Dó-Ré-Mi. Letras maiúsculas e minúsculas são aceitas. Cada canal tem botões SOLO e MUTE:",
+      "ru": "Вводите MML-нотацию в текстовые поля CH1–CH4. Например, введите {0} и нажмите PLAY, чтобы услышать ноты До-Ре-Ми. Принимаются как заглавные, так и строчные буквы. Каждый канал имеет кнопки SOLO и MUTE:",
+      "tr": "CH1-CH4 metin alanlarına MML notasyonu girin. Örneğin {0} girip PLAY düğmesine basarak Do-Re-Mi notalarını dinleyebilirsiniz. Büyük ve küçük harfler kabul edilir. Her kanalda SOLO ve MUTE düğmeleri vardır:",
+      "uk": "Введіть MML-нотацію в текстові поля CH1–CH4. Наприклад, введіть {0} і натисніть PLAY, щоб почути ноти До-Ре-Мі. Приймаються як великі, так і малі літери. Кожен канал має кнопки SOLO та MUTE:"
     },
     "sharing_title": {
       "en": "Sharing via URL and QR Code",

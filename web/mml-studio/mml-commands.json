@@ -454,18 +454,18 @@
     {
       "cmd": "-",
       "desc": {
-        "en": "Placed after a note, lowers its pitch by a semitone.",
-        "cn": "写在音符后，将其降低半音。",
-        "de": "Senkt die Note um einen Halbton, wenn es nach der Note steht.",
-        "es": "Después de una nota, la baja un semitono.",
-        "fr": "Placé après une note, la baisse d'un demi-ton.",
-        "it": "Dopo una nota, la abbassa di un semitono.",
-        "ja": "音の後ろに記述すると、その音を半音下げる。",
-        "ko": "음 뒤에 쓰면 그 음을 반음 내립니다.",
-        "pt": "Após uma nota, baixa-a um semitom.",
-        "ru": "После ноты понижает её на полутон.",
-        "tr": "Notadan sonra yazıldığında notayı yarım ton alçaltır.",
-        "uk": "Після ноти знижує її на півтон."
+        "en": "Placed after a note, lowers its pitch by a semitone. However, `O-1 C-` and `O-1 C` have the same pitch.",
+        "cn": "写在音符后，将其降低半音。但 `O-1 C-` 和 `O-1 C` 的音高相同。",
+        "de": "Senkt die Note um einen Halbton, wenn es nach der Note steht. Allerdings haben `O-1 C-` und `O-1 C` dieselbe Tonhöhe.",
+        "es": "Después de una nota, la baja un semitono. Sin embargo, `O-1 C-` y `O-1 C` tienen la misma altura.",
+        "fr": "Placé après une note, la baisse d'un demi-ton. Toutefois, `O-1 C-` et `O-1 C` ont la même hauteur.",
+        "it": "Dopo una nota, la abbassa di un semitono. Tuttavia, `O-1 C-` e `O-1 C` hanno la stessa altezza.",
+        "ja": "音の後ろに記述すると、その音を半音下げる。ただし、`O-1 C-` は `O-1 C` と同じ音程になる。",
+        "ko": "음 뒤에 쓰면 그 음을 반음 내립니다. 단, `O-1 C-`의 음높이는 `O-1 C`와 같습니다.",
+        "pt": "Após uma nota, baixa-a um semitom. No entanto, `O-1 C-` e `O-1 C` têm a mesma altura.",
+        "ru": "После ноты понижает её на полутон. Однако `O-1 C-` и `O-1 C` звучат на одной высоте.",
+        "tr": "Notadan sonra yazıldığında notayı yarım ton alçaltır. Ancak `O-1 C-` ve `O-1 C` aynı perdede çalar.",
+        "uk": "Після ноти знижує її на півтон. Однак `O-1 C-` і `O-1 C` звучать на одній висоті."
       }
     },
     {

@@ -112,11 +112,7 @@ impl Audio {
         out: &mut [i16],
         pcm_channels: &mut Vec<usize>,
     ) {
-        let mut written = blip_buf.read_samples(out, false);
-        if written > 0 {
-            Self::mix_pcm_channels(channels, &mut out[..written]);
-        }
-
+        let mut written = 0;
         while written < out.len() {
             pcm_channels.clear();
             let mut target_samples = ((out.len() - written) as u32).min(AUDIO_RENDER_STEP_SAMPLES);
@@ -184,15 +180,6 @@ impl Audio {
             }
         }
         clocks
-    }
-
-    fn mix_pcm_channels(channels: &[RcChannel], out: &mut [i16]) {
-        for ch in channels {
-            let mut channel = audio_mut!(ch);
-            if channel.is_playing_pcm() {
-                channel.mix_pcm(out);
-            }
-        }
     }
 
     // File export

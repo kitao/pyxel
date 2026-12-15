@@ -26,7 +26,7 @@
 | `R` | Rest. Range: 1-192 (divisors of 192 only). Specify a length after the rest, e.g., `R8`, to change the length of that rest only. |
 | `#` | Placed after a note, raises its pitch by a semitone. |
 | `+` | Placed after a note, raises its pitch by a semitone. |
-| `-` | Placed after a note, lowers its pitch by a semitone. |
+| `-` | Placed after a note, lowers its pitch by a semitone. However, `O-1 C-` and `O-1 C` have the same pitch. |
 | `.` | Dots after a note or rest add 1/2, 1/4, 1/8, … of its original length in turn. Each addition must be a whole number of ticks. |
 | `&` | Tie/Slur. When connecting the same pitch, it ties the notes into one. When connecting different pitches, it plays them legato (no gap). You can also specify only the length, e.g., `C4&16`. |
 | `[` | Start of repeat section. |
