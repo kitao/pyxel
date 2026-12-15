@@ -325,21 +325,28 @@ app.locked = [0]
 app.start_fire()
 app.age = 10
 
-# Texture changes must affect both the width and the length of the ribbon,
-# without changing its path or creating separate geometry for each color.
+# All four colors can appear even if both edges sample the same texture column.
+uvs = app.strip.uvs
+for i in range(0, len(uvs), 4):
+    left, v0, right, v1 = uvs[i : i + 4]
+    assert (left < 0.5) != (right < 0.5)
+    assert v0 == v1
+assert (uvs[1] < 0.5) != (uvs[-1] < 0.5)
+
 texture = pyxel.Image(16, 16)
-texture.rect(0, 0, 8, 8, 3)
-texture.rect(8, 0, 8, 8, 9)
-texture.rect(0, 8, 8, 8, 14)
-texture.rect(8, 8, 8, 8, 15)
 plain = pyxel.Image(16, 16)
-plain.rect(0, 0, 16, 16, 7)
+plain.cls(7)
 
 for eye in (Vec3(0, 132, 110), Vec3(110, 100, 80), Vec3(-90, 200, 110)):
     app.camera.transform = Mat4.look_at(eye, namespace["AIM_POINT"])
     app.laser_image = plain
     app.draw(0, 0, 256, 192)
     positions = list(app.strip.positions)
+
+    texture.rect(0, 0, 8, 8, 3)
+    texture.rect(8, 0, 8, 8, 9)
+    texture.rect(0, 8, 8, 8, 14)
+    texture.rect(8, 8, 8, 8, 15)
     app.laser_image = texture
     app.draw(0, 0, 256, 192)
     colors = {pyxel.pget(x, y) for y in range(192) for x in range(256)}
@@ -347,7 +354,7 @@ for eye in (Vec3(0, 132, 110), Vec3(110, 100, 80), Vec3(-90, 200, 110)):
     assert list(app.strip.positions) == positions
 
     # Color zero is transparent so a flame texture can have an irregular edge.
-    texture.rect(0, 0, 16, 16, 0)
+    texture.cls(0)
     app.draw(0, 0, 256, 192)
     hidden = [pyxel.pget(x, y) for y in range(192) for x in range(256)]
     saved_targets = app.targets
@@ -355,14 +362,10 @@ for eye in (Vec3(0, 132, 110), Vec3(110, 100, 80), Vec3(-90, 200, 110)):
     app.draw(0, 0, 256, 192)
     assert hidden == [pyxel.pget(x, y) for y in range(192) for x in range(256)]
     app.targets = saved_targets
-    texture.rect(0, 0, 8, 8, 3)
-    texture.rect(8, 0, 8, 8, 9)
-    texture.rect(0, 8, 8, 8, 14)
-    texture.rect(8, 8, 8, 8, 15)
 
 # Each volley hits once; interruption removes it immediately, expiry later.
 app.targets = []
-plain.rect(0, 0, 16, 16, 11)
+plain.cls(11)
 app.laser_image = plain
 calls = []
 pyxel.play = lambda channel, sound: calls.append((channel, sound))

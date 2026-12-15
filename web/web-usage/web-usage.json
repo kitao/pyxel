@@ -585,13 +585,13 @@
     "launcher_tip": {
       "en": "Apps consisting of multiple Python files load faster when bundled into a {1} file with {0} and run with {2}.",
       "cn": "对于由多个 Python 文件组成的应用，使用 {0} 打包为 {1} 文件后再通过 {2} 运行，加载速度会更快。",
-      "de": "Bei Apps, die aus mehreren Python-Dateien bestehen, ist das Bündeln in eine {1}-Datei mit {0} und Ausführen mit {2} schneller beim Laden.",
-      "es": "Para aplicaciones compuestas por varios archivos de Python, empaquetarlos en un archivo {1} con {0} y ejecutarlos con {2} cargará más rápido.",
-      "fr": "Pour les applications composées de plusieurs fichiers Python, les regrouper dans un fichier {1} avec {0} et les exécuter avec {2} permettra un chargement plus rapide.",
-      "it": "Per le app composte da più file Python, raggrupparli in un file {1} con {0} ed eseguirli con {2} risulterà in un caricamento più veloce.",
+      "de": "Apps aus mehreren Python-Dateien laden schneller, wenn Sie die Dateien mit {0} zu einer {1}-Datei bündeln und diese mit {2} ausführen.",
+      "es": "Si su aplicación consta de varios archivos de Python, empaquételos con {0} en un archivo {1} y ejecute ese archivo con {2} para que la aplicación se cargue más rápido.",
+      "fr": "Pour accélérer le chargement d'une application composée de plusieurs fichiers Python, regroupez-les dans un fichier {1} avec {0}, puis exécutez ce fichier avec {2}.",
+      "it": "Per velocizzare il caricamento di un'app composta da più file Python, riunirli in un file {1} con {0} ed eseguire il file ottenuto con {2}.",
       "ja": "複数の Python ファイルで構成されるアプリは、{0} で {1} にまとめてから {2} で実行すると読み込みが速くなります。",
       "ko": "여러 Python 파일로 구성된 앱은 {0}로 {1} 파일로 묶은 후 {2}로 실행하면 로딩이 빨라집니다.",
-      "pt": "Para aplicativos compostos por vários arquivos Python, empacotá-los em um arquivo {1} com {0} e executar com {2} carregará mais rápido.",
+      "pt": "Se o aplicativo usa vários arquivos Python, reúna-os em um arquivo {1} com {0} e execute esse arquivo com {2} para acelerar o carregamento.",
       "ru": "Для приложений, состоящих из нескольких Python-файлов, объединение их в файл {1} с помощью {0} и запуск через {2} ускорит загрузку.",
       "tr": "Birden fazla Python dosyasından oluşan uygulamalar, {0} ile bir {1} dosyasında paketlenip {2} ile çalıştırıldığında daha hızlı yüklenir.",
       "uk": "Для застосунків з кількох Python-файлів об'єднання їх у файл {1} за допомогою {0} та запуск через {2} прискорить завантаження."

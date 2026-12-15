@@ -598,13 +598,13 @@
     },
     "tilemap_imgnum_body": {
       "en": "Switch the image bank (0-2) referenced for tile images.",
-      "cn": "切换瓦片图像参照的图像库 (0-2)。",
+      "cn": "切换瓦片地图引用的图像库 (0-2)。",
       "de": "Wechseln Sie die referenzierte Bildbank für Kachelbilder (0-2).",
       "es": "Cambie el banco de imágenes de referencia para tiles (0-2).",
       "fr": "Changez la banque d'images de référence pour les tuiles (0-2).",
       "it": "Cambiare il banco immagini di riferimento per le immagini tile (0-2).",
-      "ja": "タイル画像を参照するイメージバンク (0-2) を切り替えます。",
-      "ko": "타일 이미지를 참조하는 이미지 뱅크(0-2)를 전환하세요.",
+      "ja": "タイルマップが参照するイメージバンク (0-2) を切り替えます。",
+      "ko": "타일맵이 참조하는 이미지 뱅크(0-2)를 전환하세요.",
       "pt": "Alterna o banco de imagens de referência para tiles (0-2).",
       "ru": "Переключение банка изображений-источника тайлов (0-2).",
       "tr": "Karo resimlerinin kaynak görüntü bankasını (0-2) değiştirir.",
@@ -663,7 +663,7 @@
       "ko": "Tiled Map Editor({0})에서 8×8 픽셀 타일, 내장 타일셋 하나, CSV 형식의 레이어 데이터를 사용해 크기가 고정된 맵을 만드세요. TMX 파일을 타일맵 에디터에 드래그 앤 드롭하면 편집 영역 위치에 레이어 0이 불러와집니다. 타일셋 이미지는 참조하는 이미지 뱅크에 별도로 불러오세요. 타일의 뒤집기와 회전은 불러오지 않습니다. 빈 셀은 이미지 뱅크 왼쪽 위의 타일 (0, 0)이 됩니다.",
       "pt": "No Tiled Map Editor ({0}), crie um mapa de tamanho fixo com tiles de 8×8 pixels, um único tileset incorporado e dados de camada no formato CSV. Arraste e solte o arquivo TMX no editor de tilemap para carregar a camada 0 na posição da área de edição. Carregue a imagem do tileset separadamente no banco de imagens referenciado. Inversões e rotações dos tiles não são importadas. Células vazias se tornam o tile (0, 0), no canto superior esquerdo do banco de imagens.",
       "ru": "В Tiled Map Editor ({0}) создайте карту фиксированного размера с тайлами размером 8×8 пикселей, одним встроенным набором тайлов и данными слоёв в формате CSV. Перетащите TMX-файл в редактор тайловых карт, чтобы загрузить слой 0 в позицию области редактирования. Изображение набора тайлов загрузите отдельно в указанный банк изображений. Отражения и повороты тайлов не импортируются. Пустые ячейки становятся тайлом (0, 0) в левом верхнем углу банка изображений.",
-      "tr": "Tiled Map Editor ({0}) içinde 8×8 piksellik tile'lar, tek bir gömülü tileset ve CSV biçiminde katman verisi kullanarak sabit boyutlu bir harita oluşturun. Katman 0'ı düzenleme alanının konumuna yüklemek için TMX dosyasını tilemap düzenleyicisine sürükleyip bırakın. Tileset görüntüsünü başvurulan görüntü bankasına ayrıca yükleyin. Tile çevirme ve döndürme işlemleri içe aktarılmaz. Boş hücreler, görüntü bankasının sol üst köşesindeki (0, 0) tile'ına dönüşür.",
+      "tr": "Tiled Map Editor ({0}) içinde 8×8 piksellik karolar, tek bir gömülü tileset ve CSV biçiminde katman verisi kullanarak sabit boyutlu bir harita oluşturun. Katman 0'ı düzenleme alanının konumuna yüklemek için TMX dosyasını tilemap düzenleyicisine sürükleyip bırakın. Tileset görüntüsünü başvurulan görüntü bankasına ayrıca yükleyin. Karo çevirme ve döndürme işlemleri içe aktarılmaz. Boş hücreler, görüntü bankasının sol üst köşesindeki (0, 0) karosuna dönüşür.",
       "uk": "У Tiled Map Editor ({0}) створіть мапу фіксованого розміру з тайлами розміром 8×8 пікселів, одним вбудованим набором тайлів і даними шарів у форматі CSV. Перетягніть TMX-файл у редактор тайлових карт, щоб завантажити шар 0 у позицію області редагування. Зображення набору тайлів завантажте окремо у вказаний банк зображень. Віддзеркалення та повороти тайлів не імпортуються. Порожні клітинки стають тайлом (0, 0) у лівому верхньому куті банку зображень."
     },
     "sound_title": {

@@ -597,6 +597,56 @@ test("loadFromUrl derives the project name from the URL pathname", async () => {
   ]);
 });
 
+function startCodeMaker(context) {
+  let initialize;
+  context.window.addEventListener = (_name, handler) => {
+    initialize = handler;
+  };
+
+  const start = codeMakerSource.lastIndexOf(
+    'window.addEventListener("DOMContentLoaded",',
+  );
+  assert.notEqual(start, -1);
+  const end = codeMakerSource.indexOf("</script>", start);
+  vm.runInNewContext(codeMakerSource.slice(start, end), {
+    initAceEditor() {},
+    setupButtonHandlers() {},
+    setupSplitter() {},
+    updateFocusLine() {},
+    setupIframes: async () => {},
+    setupFocusIndicator() {},
+    setupShortcuts() {},
+    setupPyxelInput() {},
+    setupFileDrop() {},
+    URL,
+    location: {
+      href: "https://example.test/?url=https://example.test/project.zip",
+    },
+    ...context,
+  });
+  return initialize();
+}
+
+test("Code Maker skips the shared URL if a project is selected while the iframes load", async () => {
+  const window = {};
+  let initialized = false;
+
+  await startCodeMaker({
+    window,
+    async loadInitialFiles() {
+      window._projectLoad = Symbol();
+    },
+    async setupIframes() {
+      window._projectLoad = Symbol();
+    },
+    loadFromUrl: () => assert.fail("the shared URL superseded the selection"),
+    onPyxelReady: () => {
+      initialized = true;
+    },
+  });
+  assert.equal(initialized, true);
+});
+
 for (const scope of ["local", "dialog", "starter", "shared URL"]) {
   for (const superseded of [false, true]) {
     test(`Code Maker ${scope} load reports only a current failure (superseded: ${superseded})`, async () => {
@@ -611,12 +661,7 @@ for (const scope of ["local", "dialog", "starter", "shared URL"]) {
         reject = fail;
       });
       const errors = [];
-      const window = {
-        _codeEditor: { focus() {} },
-        addEventListener: (_name, handler) => {
-          callback = handler;
-        },
-      };
+      const window = { _codeEditor: { focus() {} } };
       const context = {
         window,
         URL,
@@ -637,21 +682,8 @@ for (const scope of ["local", "dialog", "starter", "shared URL"]) {
             },
           }),
         },
-        initAceEditor() {},
-        setupButtonHandlers() {},
-        setupSplitter() {},
-        updateFocusLine() {},
-        setupIframes: async () => {},
-        setupFocusIndicator() {},
-        setupShortcuts() {},
-        setupPyxelInput() {},
-        setupFileDrop() {},
         onPyxelReady: () => {
           initialized = true;
-        },
-        // A superseded starter must not launch the shared URL after a later selection.
-        location: {
-          href: "https://example.test/?url=https://example.test/project.zip",
         },
       };
       for (const name of ["loadProject", "loadFromUrl", "loadInitialFiles"]) {
@@ -681,13 +713,7 @@ for (const scope of ["local", "dialog", "starter", "shared URL"]) {
             window._projectLoad = Symbol();
           };
         }
-        const start = codeMakerSource.lastIndexOf(
-          'window.addEventListener("DOMContentLoaded",',
-        );
-        assert.notEqual(start, -1);
-        const end = codeMakerSource.indexOf("</script>", start);
-        vm.runInNewContext(codeMakerSource.slice(start, end), context);
-        operation = callback();
+        operation = startCodeMaker(context);
       }
 
       await waiting;
@@ -708,7 +734,6 @@ for (const scope of ["local", "dialog", "starter", "shared URL"]) {
 test("Code Maker reports a failed starter request without loading it", async () => {
   let arrayBufferCount = 0;
   let loadCount = 0;
-  let initialize;
   const errors = [];
   const context = {
     fetch: async () => ({
@@ -721,15 +746,7 @@ test("Code Maker reports a failed starter request without loading it", async () 
     loadProjectFromZip: async () => {
       loadCount += 1;
     },
-    window: {
-      _codeEditor: { focus: () => {} },
-      addEventListener: (_name, callback) => {
-        initialize = callback;
-      },
-    },
-    initAceEditor() {},
-    setupButtonHandlers() {},
-    setupSplitter() {},
+    window: { _codeEditor: { focus() {} } },
     alert: (message) => errors.push(message),
   };
   context.loadInitialFiles = loadNamedFunction(
@@ -737,14 +754,8 @@ test("Code Maker reports a failed starter request without loading it", async () 
     "loadInitialFiles",
     context,
   );
-  const start = codeMakerSource.lastIndexOf(
-    'window.addEventListener("DOMContentLoaded",',
-  );
-  assert.notEqual(start, -1);
-  const end = codeMakerSource.indexOf("</script>", start);
-  vm.runInNewContext(codeMakerSource.slice(start, end), context);
 
-  await initialize();
+  await startCodeMaker(context);
   assert.deepEqual(errors, [
     "Load failed: Failed to fetch starter project: 500",
   ]);

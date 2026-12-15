@@ -173,6 +173,8 @@ class TestGenBgm:
     def test_play_and_stop(self):
         # A callback lock inversion must time out a child, not hang the test suite.
         code = """
+import time
+
 import pyxel
 
 pyxel.init(16, 16, headless=True)
@@ -182,7 +184,12 @@ pyxel.musics[0].set([0])
 for seed in range(16):
     expected = pyxel.gen_bgm(0, 0, 3, seed)
     assert pyxel.gen_bgm(0, 0, 3, seed, play=True) == expected
+    # Wait for the audio callback to advance the generated music.
+    while pyxel.play_pos(0)[1] == 0:
+        time.sleep(0.001)
     pyxel.stop()
+    assert pyxel.play_pos(0) is None
+
     pyxel.playm(0, loop=True)
     pyxel.stop()
 """

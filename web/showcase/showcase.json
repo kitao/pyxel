@@ -145,8 +145,8 @@
       "ko": "상세",
       "pt": "Detalhes",
       "ru": "Подробности",
-      "tr": "Detaylar",
-      "uk": "Детальніше"
+      "tr": "Ayrıntılar",
+      "uk": "Деталі"
     },
     "footer": {
       "en": "Web version HTML files are available {0}. For detailed usage instructions, see {1}.",
