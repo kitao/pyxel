@@ -1,3 +1,4 @@
+use crate::audio::FrameAudio;
 use crate::canvas::Canvas;
 use crate::image::{rgb24_to_rgb8, Color, Image, RcImage};
 use crate::key::{
@@ -28,6 +29,7 @@ enum LifecycleAction {
 pub struct System {
     fps: u32,
     frame_ms: f32,
+    pub(crate) frame_audio: Option<FrameAudio>,
     quit_key: Key,
     paused: bool,
     fps_profiler: Profiler,
@@ -45,9 +47,14 @@ pub struct System {
 
 impl System {
     pub fn new(fps: u32, quit_key: Key, headless: bool) -> Self {
+        // Headless tools can drive both clocks without changing the game's FPS.
+        let frame_driven = !cfg!(target_os = "emscripten")
+            && headless
+            && std::env::var("PYXEL_HEADLESS_STEP").as_deref() == Ok("1");
         Self {
             fps,
             frame_ms: 1000.0 / fps as f32,
+            frame_audio: frame_driven.then(FrameAudio::new),
             quit_key,
             paused: false,
             fps_profiler: Profiler::new(NUM_MEASURE_FRAMES),
@@ -77,12 +84,16 @@ impl Pyxel {
     // Main loop
 
     pub fn run<T: PyxelCallback>(mut callback: T) {
-        let (fps, frame_ms) = {
+        let (fps, frame_ms, frame_driven) = {
             let pyxel = pyxel::pyxel();
-            (pyxel.system.fps, pyxel.system.frame_ms)
+            (
+                pyxel.system.fps,
+                pyxel.system.frame_ms,
+                pyxel.system.frame_audio.is_some(),
+            )
         };
 
-        platform::run_frame_loop(fps, move |delta_ms| {
+        let mut tick = move |delta_ms| {
             let ticks = platform::ticks();
             {
                 let mut pyxel = pyxel::pyxel();
@@ -103,7 +114,14 @@ impl Pyxel {
             Self::run_update_frame(&mut callback);
             Self::run_draw_frame(&mut callback);
             Self::advance_frame_count();
-        });
+        };
+
+        if frame_driven {
+            loop {
+                tick(frame_ms);
+            }
+        }
+        platform::run_frame_loop(fps, tick);
     }
 
     pub fn show_screen() {
@@ -150,15 +168,30 @@ impl Pyxel {
     // Window & screen
 
     pub fn flip_screen() {
-        let fps = {
+        Self::present_frame(true);
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    pub fn advance_headless_frame() -> Result<(), String> {
+        if !*pyxel::is_headless() {
+            return Err("headless frame advancement requires headless initialization".to_string());
+        }
+        Self::present_frame(false);
+        Ok(())
+    }
+
+    fn present_frame(wait: bool) {
+        let (fps, frame_driven) = {
             let mut pyxel = pyxel::pyxel();
             pyxel.system.update_profiler.end(platform::ticks());
             pyxel.draw_frame();
-            pyxel.system.fps
+            (pyxel.system.fps, pyxel.system.frame_audio.is_some())
         };
         Self::advance_frame_count();
 
-        platform::step_frame(fps);
+        if wait && !frame_driven {
+            platform::step_frame(fps);
+        }
 
         let ticks = platform::ticks();
         let action = {
@@ -462,8 +495,8 @@ impl Pyxel {
     // Frame lifecycle
 
     fn advance_frame_count() {
-        let mut frame_count = pyxel::frame_count();
-        *frame_count = frame_count.wrapping_add(1);
+        let mut frames = pyxel::elapsed_frames();
+        *frames = frames.wrapping_add(1);
     }
 
     pub(crate) fn update_screen_params(&mut self) {
@@ -475,10 +508,18 @@ impl Pyxel {
         if self.system.integer_scale_enabled {
             scale = scale.floor();
         }
-        self.system.screen_scale = scale.max(1.0);
+        let scale = scale.max(1.0);
+        let x = (window_width as i32 - (w * scale) as i32) / 2;
+        let y = (window_height as i32 - (h * scale) as i32) / 2;
 
-        self.system.screen_x = (window_width as i32 - (w * self.system.screen_scale) as i32) / 2;
-        self.system.screen_y = (window_height as i32 - (h * self.system.screen_scale) as i32) / 2;
+        let system = &mut self.system;
+        if (x, y, scale) != (system.screen_x, system.screen_y, system.screen_scale) {
+            // A stationary pointer can now map to a different screen pixel.
+            platform::invalidate_mouse_pos();
+            system.screen_x = x;
+            system.screen_y = y;
+            system.screen_scale = scale;
+        }
     }
 
     fn run_update_frame(callback: &mut dyn PyxelCallback) {
@@ -639,6 +680,10 @@ impl Pyxel {
         self.render_screen();
         self.capture_screen();
         self.system.draw_profiler.end(platform::ticks());
+
+        if let Some(audio) = &mut self.system.frame_audio {
+            audio.advance(self.system.fps);
+        }
     }
 }
 
@@ -648,14 +693,14 @@ mod tests {
 
     #[test]
     fn frame_count_wraps_at_u32_max() {
-        let saved_frame_count = *pyxel::frame_count();
-        *pyxel::frame_count() = u32::MAX;
+        let saved_frames = *pyxel::elapsed_frames();
+        *pyxel::elapsed_frames() = u64::from(u32::MAX);
 
         Pyxel::advance_frame_count();
-        let wrapped = *pyxel::frame_count();
+        let wrapped = pyxel::frame_count();
         Pyxel::advance_frame_count();
-        let next = *pyxel::frame_count();
-        *pyxel::frame_count() = saved_frame_count;
+        let next = pyxel::frame_count();
+        *pyxel::elapsed_frames() = saved_frames;
 
         assert_eq!((wrapped, next), (0, 1));
     }

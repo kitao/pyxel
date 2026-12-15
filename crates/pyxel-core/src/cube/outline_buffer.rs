@@ -282,6 +282,7 @@ impl Image {
             }
             return;
         }
+
         let sample = &mut self.outline_buffer.samples[index];
         let surfaces = &self.outline_buffer.surfaces;
         let incoming = Fragment { key, z };
@@ -299,6 +300,7 @@ impl Image {
                 );
                 sample.variants = variants.len() as u32;
             }
+
             let lanes = &mut variants[sample.variants as usize - 1];
             // Lane zero is this pixel. A neighbor uses the lane pointing back
             // at the destination so holes never become geometric boundaries.
@@ -317,6 +319,7 @@ impl Image {
                 }
             }
         }
+
         if next.phases != 0 {
             if z < sample.front.z {
                 if front.group != 0 && front.group != next.group {

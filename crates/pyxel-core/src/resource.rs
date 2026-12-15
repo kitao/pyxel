@@ -205,7 +205,7 @@ impl Pyxel {
             *pyxel::height(),
             &rc_ref!(pyxel::screen()).canvas.data,
             &pyxel::colors(),
-            *pyxel::frame_count(),
+            pyxel::frame_count(),
         );
     }
 

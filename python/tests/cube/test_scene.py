@@ -974,7 +974,7 @@ class TestMeshColliderRobustness:
                 assert ball.depths == [0]
                 assert ball.transform.pos == Vec3(0, 8, 0)
             else:
-                # Radius8 resting on the raised y2 plane requires a y10 center.
+                # The radius-8 ball rests on the raised plane at y = 2.
                 assert ball.depths[0] == pytest.approx(2, abs=1e-5)
                 assert ball.transform.pos.y == pytest.approx(10, abs=1e-5)
             for _ in range(25):
@@ -1237,7 +1237,7 @@ class TestRaycast:
         ]:
             assert root.overlap_sphere(Vec3(*center), 0.25) == [target]
 
-        # This point is in the triangle AABB but beyond its diagonal edge by more than the radius.
+        # The sphere overlaps the triangle's AABB but misses its diagonal edge.
         assert root.overlap_sphere(Vec3(plane + 0.125, 0.9, 0.9), 0.25) == []
 
         primitive.positions[1::3] = [y + 10 for y in primitive.positions[1::3]]

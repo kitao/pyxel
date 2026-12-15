@@ -755,7 +755,7 @@ test("Code Maker reports a failed starter request without loading it", async () 
 });
 
 for (const [name, status] of [
-  ["pyxel wheel", 503],
+  ["Pyxel wheel", 503],
   ["import_hook.py", 404],
 ]) {
   test(`_fetchAsset rejects a non-success ${name} response`, async () => {

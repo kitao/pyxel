@@ -675,6 +675,7 @@ test("Windows registrations save portable visual and collision paths", async () 
     dialog = definition;
     return { show() {} };
   };
+
   await harness.actions.pyxel_cube_link();
   dialog.onConfirm.call(
     { hide() {} },
@@ -734,9 +735,11 @@ for (const legacy of [false, true]) {
         dialog = definition;
         return { show() {} };
       };
+
       await harness.actions.pyxel_cube_link();
       assert.equal(dialog.form.visual.value, filenames[0]);
       assert.equal(dialog.form.collision.value, filenames[1]);
+
       await harness.actions.pyxel_cube_refresh();
       assert.deepEqual(harness.errors, []);
       assert.deepEqual(reads, filenames);
@@ -884,7 +887,10 @@ test("duplicating an edited channel does not approve original or copied edits", 
   const clip = model.animations[0];
   Object.values(clip.animators)[0].keyframes[0].data_points[0].y = 123;
   const copies = duplicatePlacement(model);
+  const baseline = structuredClone(clip[BASELINE]);
+
   acceptCopiedMotion(clip, copies);
+  assert.deepEqual(clip[BASELINE], baseline);
   assert.throws(() => refresh(model, sources(), ids()), /was edited/);
 });
 

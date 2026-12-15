@@ -915,7 +915,7 @@
           "description": {
             "en": "Pyxel Jam-winning roguelike game by Adam",
             "cn": "Adam 制作的 Pyxel Jam 冠军 roguelike 游戏",
-            "de": "Pyxel Jam-Gewinner-Roguelike-Spiel von Adam",
+            "de": "Roguelike von Adam, das den Pyxel Jam gewonnen hat",
             "es": "Roguelike ganador del Pyxel Jam por Adam",
             "fr": "Roguelike gagnant du Pyxel Jam par Adam",
             "it": "Roguelike vincitore del Pyxel Jam di Adam",
@@ -929,7 +929,7 @@
           "details": {
             "en": "Winner of the 1st Pyxel Jam game competition, created by Adam (@helpcomputer). Explore the castle grounds as day turns to night, and find the key to enter the castle.",
             "cn": "Adam (@helpcomputer) 制作的第 1 届 Pyxel Jam 游戏竞赛冠军作品。探索昼夜交替的城堡周边，寻找进入城堡的钥匙。",
-            "de": "Gewinner des 1. Pyxel-Jam-Spielwettbewerbs, erstellt von Adam (@helpcomputer). Erkunden Sie die Umgebung der Burg, während sich Tag und Nacht abwechseln, und finden Sie den Schlüssel, um die Burg zu betreten.",
+            "de": "Gewinner des ersten Spielewettbewerbs „Pyxel Jam“, erstellt von Adam (@helpcomputer). Erkunden Sie die Umgebung der Burg, während sich Tag und Nacht abwechseln, und finden Sie den Schlüssel, um die Burg zu betreten.",
             "es": "Ganador de la 1ª competición Pyxel Jam, creado por Adam (@helpcomputer). Explore los alrededores del castillo mientras se alternan el día y la noche y encuentre la llave para entrar.",
             "fr": "Gagnant de la 1ère compétition Pyxel Jam, créé par Adam (@helpcomputer). Explorez les alentours du château au rythme du jour et de la nuit, et trouvez la clé pour y entrer.",
             "it": "Vincitore della 1ª competizione Pyxel Jam, creato da Adam (@helpcomputer). Esplorare i dintorni del castello mentre si alternano giorno e notte e trovare la chiave per entrare.",
@@ -1249,7 +1249,7 @@
             "en": "Pyxel's built-in sound editor. Graphically edit tone, volume, and effects to create sound effects and melody phrases for your games.",
             "cn": "Pyxel 内置的音效编辑器。以图形化方式编辑音色、音量和效果，创建游戏用的音效和旋律片段。",
             "de": "Pyxels integrierter Soundeditor. Bearbeiten Sie Klangfarbe, Lautstärke und Effekte grafisch, um Soundeffekte und Melodiephrasen für Ihre Spiele zu erstellen.",
-            "es": "Editor de sonido integrado en Pyxel. Edite gráficamente tono, volumen y efectos para crear efectos de sonido y frases melódicas para sus juegos.",
+            "es": "Editor de sonido integrado en Pyxel. Edite gráficamente timbre, volumen y efectos para crear efectos de sonido y frases melódicas para sus juegos.",
             "fr": "Éditeur de sons intégré à Pyxel. Éditez graphiquement le timbre, le volume et les effets pour créer des effets sonores et des phrases mélodiques pour vos jeux.",
             "it": "Editor di suoni integrato in Pyxel. Modificare graficamente timbro, volume ed effetti per creare effetti sonori e frasi melodiche per i propri giochi.",
             "ja": "Pyxel に同梱されているサウンドエディタ。音色・音量・エフェクトなどをグラフィカルに編集し、ゲーム用の効果音やメロディフレーズを作成できます。",

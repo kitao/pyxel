@@ -272,9 +272,8 @@ impl PlatformSdl2 {
             (gx.saturating_sub(wx), gy.saturating_sub(wy))
         };
 
-        if mouse_x != self.mouse_x || mouse_y != self.mouse_y {
-            self.mouse_x = mouse_x;
-            self.mouse_y = mouse_y;
+        if self.mouse_pos != Some((mouse_x, mouse_y)) {
+            self.mouse_pos = Some((mouse_x, mouse_y));
             pyxel_events.push(Event::KeyValueChanged {
                 key: MOUSE_POS_X,
                 value: mouse_x,

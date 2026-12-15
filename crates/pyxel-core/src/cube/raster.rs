@@ -3625,6 +3625,7 @@ mod tests {
                                 if reversed {
                                     triangle.swap(0, 1);
                                 }
+
                                 let (image, mut depth, clip) = make_target_and_depth(32, 32);
                                 let mut target = rc_mut!(&image);
                                 if textured {
@@ -3664,6 +3665,7 @@ mod tests {
                                         depth_test,
                                     );
                                 }
+
                                 let fixed = |value: f32| (f64::from(value) * 1_048_576.0) as i128;
                                 let cross =
                                     |a: (f32, f32, f32), b: (f32, f32, f32), x: f32, y: f32| {
@@ -3693,6 +3695,7 @@ mod tests {
                                 }
                                 masks.push(target.canvas.data.clone());
                             }
+
                             for y in 0..32 {
                                 for x in 0..32 {
                                     let count = usize::from(masks[0][y * 32 + x] != 0)

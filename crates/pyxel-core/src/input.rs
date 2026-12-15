@@ -18,7 +18,7 @@ enum KeyState {
 
 pub struct Input {
     mouse_visible: bool,
-    key_states: HashMap<Key, (u32, KeyState)>,
+    key_states: HashMap<Key, (u64, KeyState)>,
     key_values: HashMap<Key, KeyValue>,
 }
 
@@ -61,7 +61,8 @@ impl Pyxel {
         if *key_state == KeyState::Released {
             return false;
         }
-        if Self::is_current_frame(*frame_count) {
+        let elapsed = pyxel::elapsed_frames().wrapping_sub(*frame_count);
+        if elapsed == 0 {
             return true;
         }
         if *key_state == KeyState::PressedAndReleased {
@@ -69,12 +70,11 @@ impl Pyxel {
         }
 
         // Key repeat logic
-        let repeat = repeat_frames.unwrap_or(0);
+        let repeat = u64::from(repeat_frames.unwrap_or(0));
         if repeat == 0 {
             return false;
         }
-        let hold = hold_frames.unwrap_or(0);
-        let elapsed = pyxel::frame_count().wrapping_sub(*frame_count);
+        let hold = u64::from(hold_frames.unwrap_or(0));
         elapsed >= hold && (elapsed - hold).is_multiple_of(repeat)
     }
 
@@ -169,7 +169,7 @@ impl Pyxel {
         };
         self.input
             .key_states
-            .insert(key, (*pyxel::frame_count(), key_state));
+            .insert(key, (*pyxel::elapsed_frames(), key_state));
 
         if key < MOUSE_KEY_START_INDEX {
             pyxel::input_keys().push(key);
@@ -185,7 +185,7 @@ impl Pyxel {
         };
         self.input
             .key_states
-            .insert(key, (*pyxel::frame_count(), key_state));
+            .insert(key, (*pyxel::elapsed_frames(), key_state));
     }
 
     pub(crate) fn set_key_value(&mut self, key: Key, mut value: KeyValue) {
@@ -220,14 +220,14 @@ impl Pyxel {
 
     // Helpers
 
-    fn is_current_frame(frame_count: u32) -> bool {
-        frame_count == *pyxel::frame_count()
+    fn is_current_frame(frame_count: u64) -> bool {
+        frame_count == *pyxel::elapsed_frames()
     }
 
     fn is_same_frame_transition(&self, key: Key, current_state: KeyState) -> bool {
         matches!(
             self.input.key_states.get(&key),
-            Some((fc, state)) if *fc == *pyxel::frame_count() && *state != current_state
+            Some((frame, state)) if Self::is_current_frame(*frame) && *state != current_state
         )
     }
 
@@ -250,14 +250,18 @@ fn screen_to_window(position: i32, scale: f32, offset: i32) -> i32 {
 mod tests {
     use super::*;
 
-    #[test]
-    fn mouse_position_round_trips_through_window_coordinates() {
-        let mut pyxel = Pyxel {
+    fn test_pyxel() -> Pyxel {
+        Pyxel {
             system: crate::system::System::new(30, crate::key::KEY_ESCAPE, true),
             resource: crate::resource::Resource::new(None, Some(0), 30),
             input: Input::new(),
             graphics: None,
-        };
+        }
+    }
+
+    #[test]
+    fn mouse_position_round_trips_through_window_coordinates() {
+        let mut pyxel = test_pyxel();
         pyxel.system.screen_x = 10;
         pyxel.system.screen_y = 20;
         let saved_mouse = (*pyxel::mouse_x(), *pyxel::mouse_y());
@@ -303,12 +307,7 @@ mod tests {
 
     #[test]
     fn mouse_screen_coordinates_preserve_wide_differences() {
-        let mut pyxel = Pyxel {
-            system: crate::system::System::new(30, crate::key::KEY_ESCAPE, true),
-            resource: crate::resource::Resource::new(None, Some(0), 30),
-            input: Input::new(),
-            graphics: None,
-        };
+        let mut pyxel = test_pyxel();
         pyxel.system.screen_scale = 2.0;
         pyxel.system.screen_x = 1024;
         pyxel.system.screen_y = -1025;
@@ -337,34 +336,49 @@ mod tests {
 
     #[test]
     fn button_repeat_continues_across_frame_count_wrap() {
-        let mut pyxel = Pyxel {
-            system: crate::system::System::new(30, crate::key::KEY_ESCAPE, true),
-            resource: crate::resource::Resource::new(None, Some(0), 30),
-            input: Input::new(),
-            graphics: None,
-        };
+        let mut pyxel = test_pyxel();
+        let start = u64::from(u32::MAX) - 1;
         pyxel
             .input
             .key_states
-            .insert(crate::key::KEY_A, (u32::MAX - 1, KeyState::Pressed));
-        let saved_frame_count = *pyxel::frame_count();
+            .insert(crate::key::KEY_A, (start, KeyState::Pressed));
+        let saved_frames = *pyxel::elapsed_frames();
 
-        let actual = [u32::MAX - 1, u32::MAX, 0, 1, 2, 3].map(|frame| {
-            *pyxel::frame_count() = frame;
+        let actual = [0, 1, 2, 3, 4, 5].map(|offset| {
+            *pyxel::elapsed_frames() = start + offset;
             pyxel.is_button_pressed(crate::key::KEY_A, Some(3), Some(2))
         });
-        *pyxel::frame_count() = saved_frame_count;
+        *pyxel::elapsed_frames() = saved_frames;
         assert_eq!(actual, [true, false, false, true, false, true]);
     }
 
     #[test]
+    fn old_button_events_do_not_recur_after_a_full_frame_count_cycle() {
+        use crate::key::{KEY_A, KEY_B};
+
+        let mut pyxel = test_pyxel();
+        pyxel
+            .input
+            .key_states
+            .insert(KEY_A, (0, KeyState::PressedAndReleased));
+        pyxel.input.key_states.insert(KEY_B, (0, KeyState::Pressed));
+
+        let saved_frames = *pyxel::elapsed_frames();
+        *pyxel::elapsed_frames() = 1 << 32;
+        assert!(!pyxel.is_button_down(KEY_A));
+        assert!(!pyxel.is_button_pressed(KEY_A, None, None));
+        assert!(!pyxel.is_button_released(KEY_A));
+        assert!(!pyxel.is_button_pressed(KEY_B, None, None));
+
+        // 2^32 is one frame past a multiple of three.
+        assert!(!pyxel.is_button_pressed(KEY_B, None, Some(3)));
+        assert!(pyxel.is_button_pressed(KEY_B, Some(1), Some(3)));
+        *pyxel::elapsed_frames() = saved_frames;
+    }
+
+    #[test]
     fn wheel_events_accumulate_per_frame_while_overrides_replace() {
-        let mut pyxel = Pyxel {
-            system: crate::system::System::new(30, crate::key::KEY_ESCAPE, true),
-            resource: crate::resource::Resource::new(None, Some(0), 30),
-            input: Input::new(),
-            graphics: None,
-        };
+        let mut pyxel = test_pyxel();
         let saved_wheel = *pyxel::mouse_wheel();
         for (events, expected) in [
             ([(2, 1), (3, 1), (0, 1)], (5, 3)),

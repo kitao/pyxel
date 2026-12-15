@@ -334,6 +334,7 @@ texture.rect(0, 8, 8, 8, 14)
 texture.rect(8, 8, 8, 8, 15)
 plain = pyxel.Image(16, 16)
 plain.rect(0, 0, 16, 16, 7)
+
 for eye in (Vec3(0, 132, 110), Vec3(110, 100, 80), Vec3(-90, 200, 110)):
     app.camera.transform = Mat4.look_at(eye, namespace["AIM_POINT"])
     app.laser_image = plain
@@ -372,6 +373,7 @@ for interruption in (3, 13, 14, 17, 22, 23, 30):
     app.start_fire()
     app.flashes = [0] * len(app.centers)
     calls.clear()
+
     for age in range(2, 25):
         pyxel.set_btn(pyxel.MOUSE_BUTTON_LEFT, age == interruption)
         app.update_game()
@@ -487,6 +489,7 @@ right_wings = player.actor.find_by_name("RightWing")
 assert left_wings and right_wings
 wings = left_wings + right_wings
 rest_wings = [wing.transform.rot for wing in wings]
+
 step(jump=True)
 takeoff_wings = [wing.transform.rot for wing in wings]
 takeoff_phase = player.motion_frame
@@ -498,6 +501,7 @@ early_phase = player.motion_frame
 step(9)
 late_flap_speed = (player.motion_frame - early_phase) / 9
 assert 1 <= late_flap_speed < early_flap_speed <= 1.8
+
 first_y = player.transform.pos.y
 step(jump=True)
 for wing, takeoff in zip(wings, takeoff_wings):
@@ -505,9 +509,11 @@ for wing, takeoff in zip(wings, takeoff_wings):
 step(12)
 assert player.transform.pos.y > first_y + 40
 assert player.transform.pos.y > start_y + 90
+
 before = player.collider.velocity.y
 step(jump=True)
 assert player.collider.velocity.y < before  # A third press cannot jump again.
+
 step(90)
 assert player.on_floor and player.jumps == 0
 for wing, rest in zip(wings, rest_wings):
@@ -527,12 +533,13 @@ for _ in range(260):  # Covers a full cycle, including descending motion.
     step()
     offset = player.transform.pos - platform.transform.pos
     assert (offset - boarding_offset).length() < 0.1, offset
+
 step(jump=True)
 step(8)
 assert player.platform is None
 assert player.transform.pos.y > platform.transform.pos.y + 30
 
-# Both an uninterrupted wall and the seam between terrain blocks stay still.
+# The player stays put against a wall and at the seam between blocks.
 for z in (0, 24):
     app = type(app)()
     player = app.player
@@ -557,6 +564,7 @@ app.camera_offset = None
 app.update_camera()
 player.transform = Mat4.from_translation(Vec3(-72, 58, -15))
 step(30)
+
 pyxel.set_btn(pyxel.KEY_DOWN, True)
 for _ in range(42):
     step()
@@ -621,6 +629,7 @@ player.coins = 3
 player.transform = Mat4.from_translation(Vec3(-112, -120, -90))
 step()
 assert player.transform.pos.y < -120
+
 for yaw in (0, 120, 240):
     player.transform = Mat4.from_translation(Vec3(-112, -161, -90))
     app.yaw = yaw
@@ -650,6 +659,7 @@ for _ in range(150):
     assert abs(player.transform.pos.z - 160) < 0.001
     assert abs(player.transform.pos.x + 18) < 0.001
 assert abs(app.yaw + 90) < 0.1
+
 pyxel.set_btn(pyxel.KEY_RIGHT, False)
 angle = app.yaw
 step(40)
@@ -674,6 +684,7 @@ facing_right = Quat.from_euler(Vec3(0, 90, 0))
 assert abs(player.transform.pos.x + 18) < 0.001
 assert 1 < player.rotation.angle_to(facing_right) < 89
 step(3)
+
 pyxel.set_btn(pyxel.KEY_RIGHT, False)
 angle = app.yaw
 step(40)
@@ -719,6 +730,7 @@ wall.collider = Collider(size=Vec3(100, 200, 4), mass=0)
 wall.tags = {"ground"}
 wall.transform = Mat4.from_translation(Vec3(-20, 80, 300))
 scene.add_child(wall)
+
 previous = scene.camera.transform.rot
 for z in range(160, 283, 2):
     focus = Vec3(-20, 8, z)
@@ -757,6 +769,7 @@ for pos in [(-165, 104, -67), (-85, 96, -57), (-56, 104, -112), (-106, 56, -78)]
     scene.camera_offset = None
     previous = None
     occluded_frames = 0
+
     for angle in range(360):
         scene.yaw = angle
         scene.update_camera()
@@ -773,6 +786,7 @@ for pos in [(-165, 104, -67), (-85, 96, -57), (-56, 104, -112), (-106, 56, -78)]
             occluded_frames = 0
         hit = scene.raycast(eye, -offset, offset.length(), tags={"ground"})
         assert hit is None or hit.normal.dot(-offset) <= 0
+
     for _ in range(60):
         scene.update_camera()
     offset = scene.camera.transform.pos - focus
@@ -789,6 +803,7 @@ scene.target = player.transform.pos
 scene.camera_offset = None
 scene.yaw = 330
 scene.update_camera()
+
 player.move_input = (1, 0)
 player.move = Vec3(0, 0, 1)
 pyxel.set_btn(pyxel.KEY_RIGHT, True)
@@ -799,6 +814,7 @@ for _ in range(90):
     assert offset.length() >= 48
     assert scene.camera.transform.rot.angle_to(previous) < 10
     previous = scene.camera.transform.rot
+
 pyxel.set_btn(pyxel.KEY_RIGHT, False)
 step(60)
 offset = scene.camera.transform.pos - player.transform.pos
@@ -817,6 +833,7 @@ scene.camera_offset = None
 scene.yaw = 150
 for _ in range(40):
     scene.update_camera()
+
 previous = scene.camera.transform.rot
 for i in range(17):
     focus = Vec3(-76 - i * 2, -24, -70 + i * 0.4)
@@ -853,12 +870,14 @@ assert len(coin_channels) == 2
 assert len(goal_channels) == 1
 assert goal_channels[0] not in coin_channels
 assert pyxel.play_pos(goal_channels[0]) is not None
+
 # Already computed contacts may still arrive after an item becomes inactive.
 previous_calls = list(calls)
 scene.player.on_collide(coins[0], None)
 scene.player.on_collide(scene.goal, None)
 assert scene.player.coins == 2
 assert calls == previous_calls
+
 pyxel.set_btn(pyxel.KEY_R, True)
 old_player = app.player
 step()
@@ -937,7 +956,7 @@ def aim(point):
     )
 
 
-# Static terrain remains at multiple heights; moving arms turn in two planes.
+# The stacks stay in place while the arms rotate in two planes.
 initial_bodies = bodies()
 initial_poses = [b.transform for b in initial_bodies]
 paddles = [
@@ -954,6 +973,7 @@ assert any(
 assert any(b.collider.size.x > 0 and b.collider.radius == 0 for b in initial_bodies)
 assert any(b.collider.size.x == 0 and b.collider.size.y > 0 for b in initial_bodies)
 assert all(isinstance(b.paint, pyxel.Image) for b in initial_bodies)
+
 initial = [b.transform.pos for b in initial_bodies]
 camera_start = app.scene.camera.transform.pos
 idle(1800)
@@ -982,7 +1002,7 @@ assert (app.scene.camera.transform.pos - camera_start).length() > 200
 assert app.scene.camera.transform.pos.y > camera_start.y
 assert app.scene.angle == 40 and app.scene.pitch == 70
 
-# Aimed fire removes a tower support and drops all its upper floors.
+# Aiming at a tower support brings down all three upper floors.
 step(key=pyxel.KEY_R)
 standing = bodies()
 floors = [
@@ -990,15 +1010,16 @@ floors = [
     for b in standing
     if b.collider.size == Vec3(180, 15, 160) and b.transform.pos.x == 290
 ]
-assert floors
-initial = [b.transform.pos for b in floors]
+assert len(floors) == 3
+heights = [b.transform.pos.y for b in floors]
+
 app.scene.angle = 115
 app.scene.pitch = 20
 app.scene.move_camera()
 aim(Vec3(240, 412.5, -130))
 step(key=pyxel.MOUSE_BUTTON_LEFT)
 idle(600)
-assert all((b.transform.pos - p).length() > 20 for b, p in zip(floors, initial))
+assert all(y - b.transform.pos.y > 20 for b, y in zip(floors, heights))
 assert all(b in app.scene.children for b in standing)
 
 # Aimed fire dislodges the loose bridge and the capsule it carries.
@@ -1057,19 +1078,17 @@ assert any(p.y > 500 and b.transform.pos.y < 200 for b, p in zip(standing, initi
 assert all(b in app.scene.children for b in standing)
 assert all(math.isfinite(v) for b in bodies() for v in b.transform.pos)
 assert app.scene.shot_count == 1
+
 app.scene.shoot()
 app.scene.shoot()
-for index, shot in enumerate(app.scene.shots):
-    if index == 0:
-        assert shot.collider.size == Vec3.ZERO and shot.collider.radius > 0
-    elif index == 1:
-        assert (
-            shot.collider.size.x == 0
-            and shot.collider.size.y > 0
-            and shot.collider.radius > 0
-        )
-    else:
-        assert shot.collider.size.x > 0 and shot.collider.radius == 0
+sphere, capsule, box = app.scene.shots
+assert sphere.collider.size == Vec3.ZERO and sphere.collider.radius > 0
+assert (
+    capsule.collider.size.x == 0
+    and capsule.collider.size.y > 0
+    and capsule.collider.radius > 0
+)
+assert box.collider.size.x > 0 and box.collider.radius == 0
 
 # One wall shot should send a burst of original debris onto the central rotor.
 for angle, pitch, target in [
@@ -1105,6 +1124,7 @@ step(31)
 pyxel.set_btnv(pyxel.MOUSE_WHEEL_Y, 0)
 assert app.scene.camera.transform == camera
 assert app.scene.shot_count == 0
+
 step(31, key=pyxel.KEY_SPACE)
 assert app.scene.camera.transform == camera
 assert app.scene.shot_count == 4
@@ -1115,6 +1135,7 @@ step(key=pyxel.KEY_R)
 assert app.scene is scene and len(bodies()) == len(initial_bodies)
 assert not app.scene.shots and app.scene.shot_count == 0
 assert app.scene.camera.transform == camera
+
 pyxel.set_mouse_pos(pyxel.width // 2, pyxel.height // 2)
 step(31, key=pyxel.MOUSE_BUTTON_LEFT)
 assert len(app.scene.shots) == 4

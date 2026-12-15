@@ -63,7 +63,7 @@ fn __getattr__(py: Python, name: &str) -> PyResult<Py<PyAny>> {
         // System
         "width" => value_to_py_any!(py, *pyxel::width()),
         "height" => value_to_py_any!(py, *pyxel::height()),
-        "frame_count" => value_to_py_any!(py, *pyxel::frame_count()),
+        "frame_count" => value_to_py_any!(py, pyxel::frame_count()),
 
         // Input
         "mouse_x" => value_to_py_any!(py, *pyxel::mouse_x()),

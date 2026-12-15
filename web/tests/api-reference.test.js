@@ -242,6 +242,7 @@ test("API reference keeps working when browser storage is blocked", () => {
     buildVariantSwitch() {},
   });
   vm.runInContext(apiReferenceSource, context);
+
   vm.runInContext(
     `
     data = { categories: [{ id: "test", items: [{ advanced: true }] }] };
@@ -282,6 +283,7 @@ test("API categories expose stable targets for class links", () => {
     buildVariantSwitch() {},
   });
   vm.runInContext(apiReferenceSource, context);
+
   vm.runInContext(
     `
     data = { categories: [

@@ -145,10 +145,10 @@ test("encodeUrlPath preserves separators and escapes each path component", () =>
 });
 
 test("resolveGitHubBlobUrl finds the longest slash-containing ref", async () => {
-  const requested = [];
   const fetchImpl = async (url) => {
-    requested.push(url);
-    const ok = url.endsWith("/commits/feature%2Fphysics");
+    const ok =
+      url.endsWith("/commits/feature%2Fphysics") ||
+      url.endsWith("/commits/feature");
     return {
       ok,
       status: ok ? 200 : 404,
@@ -170,7 +170,6 @@ test("resolveGitHubBlobUrl finds the longest slash-containing ref", async () => 
       path: "apps/demo.pyxapp",
     },
   );
-  assert.equal(requested.at(-1).endsWith("/commits/feature%2Fphysics"), true);
 });
 
 test("resolveGitHubBlobUrl continues after GitHub rejects a ref candidate", async () => {

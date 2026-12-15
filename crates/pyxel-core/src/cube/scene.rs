@@ -527,7 +527,7 @@ impl Scene {
         let parent = Node::parent(scene_root);
         if parent
             .as_ref()
-            .is_some_and(|parent| !Node::effective_active(parent))
+            .is_some_and(|parent| !Node::effective_active(parent, None))
         {
             return;
         }
@@ -2476,7 +2476,7 @@ impl Scene {
         let parent = Node::parent(node);
         if parent
             .as_ref()
-            .is_some_and(|parent| !Node::effective_active(parent))
+            .is_some_and(|parent| !Node::effective_active(parent, None))
         {
             return;
         }
@@ -5390,6 +5390,7 @@ fn swept_obb_vs_obb_wide(
             .map(|i| (dot(wide(axes[i]), n) * half[i]).abs())
             .sum::<f64>()
     };
+
     let mut entry: f64 = 0.0;
     let mut exit: f64 = 1.0;
     let mut entry_normal = None;
@@ -5428,6 +5429,7 @@ fn swept_obb_vs_obb_wide(
     if !(0.0..=1.0).contains(&entry) {
         return None;
     }
+
     if radius > 0.0 {
         let pair = ObbPairDistanceWide::new(world_a, half_a, world_b, half_b);
         let points_at = |t: f64| pair.closest_points(velocity.map(|v| v * (t - 1.0)));
@@ -5461,6 +5463,7 @@ fn swept_obb_vs_obb_wide(
                     hi = mid;
                 }
             }
+
             let (a, b) = points_at(lo);
             let lo_distance = distance2(a, b);
             let (a, b) = points_at(hi);
@@ -5468,6 +5471,7 @@ fn swept_obb_vs_obb_wide(
             if lo_distance.min(hi_distance) > radius2 {
                 return None;
             }
+
             let minimum = if lo_distance < hi_distance { lo } else { hi };
             lo = entry;
             hi = minimum;
@@ -5485,6 +5489,7 @@ fn swept_obb_vs_obb_wide(
             }
             entry = hi;
         }
+
         let (a, b) = points_at(entry);
         let delta = subtract(a, b);
         let distance = dot(delta, delta).sqrt();
@@ -5504,6 +5509,7 @@ fn swept_obb_vs_obb_wide(
             depth: (radius - distance).max(0.0) + closing * (1.0 - entry),
         });
     }
+
     let normal = entry_normal?;
     let support = projection(&bx, hb, normal) + f64::from(r_b.max(0.0));
     Some(WideContactGeom {

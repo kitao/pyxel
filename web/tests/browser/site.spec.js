@@ -163,8 +163,11 @@ test("homepage language changes show one translation without horizontal overflow
       code,
     ).toBe(true);
   }
+
   await page.reload();
-  await expect(page.locator("#lang-select")).toHaveValue("uk");
+  await expect(page.locator("#lang-select")).toHaveValue(
+    guide.languages.at(-1).code,
+  );
 });
 
 test("homepage and guide keep the language selected on either page", async ({
@@ -201,6 +204,8 @@ test("the homepage passes the enabled axe checks in every language", async ({
     .languages) {
     const path = `/pyxel/?lang=${code}`;
     await page.goto(path);
+    const tag = code === "cn" ? "zh" : code;
+    await expect(page.locator(`main > div[lang='${tag}']`)).toBeVisible();
     await page.evaluate(axe.source);
     // In-text links keep the maintainer's colour-only design.
     const results = await page.evaluate(() =>

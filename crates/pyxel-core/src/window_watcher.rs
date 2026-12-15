@@ -43,7 +43,7 @@ impl WindowWatcher {
     // State capture
 
     pub fn update(&mut self) {
-        if platform::is_fullscreen() {
+        if self.window_state.is_none() || platform::is_fullscreen() {
             return;
         }
 

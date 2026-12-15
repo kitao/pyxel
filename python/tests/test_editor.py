@@ -397,11 +397,13 @@ for picker, size in zip(pickers, (3, 8, 64, 8), strict=True):
     assert picker.inc_button.is_enabled_var
     picker.inc_button.trigger_event("press")
     assert picker.value_var == size - 1
+
 last_x, last_y = selector.x + 6 + 15 * 13, selector.y + 5 + 3 * 9
 pyxel.set_mouse_pos(last_x, last_y)
 selector.trigger_event("update")
 selector.trigger_event("mouse_down", pyxel.MOUSE_BUTTON_LEFT, last_x, last_y)
 assert selector._last_preview_sound == selector._pressed_sound == 63
+
 drop(small)
 assert selector._last_preview_sound is None and selector._pressed_sound is None
 assert [picker.value_var for picker in pickers] == [1, 0, 16, 0]
@@ -418,6 +420,7 @@ assert list(music.get_field(0)) == [16]
 music.field_cursor.move_to(0, 0, False)
 music.field_cursor.shift(1)
 assert list(music.get_field(0)) == [16]
+
 app._save_button.trigger_event("press")
 pyxel.load(full)
 pyxel.load(small)
@@ -428,16 +431,19 @@ app.editor_type_var = 1
 drop(str(folder / "extra.pyxres"))
 app.draw_all()
 assert tilemap.image_index_var == pyxel.tilemaps[0].imgsrc == 3
+
 pyxel.musics[0].seqs[:] = [[16]]
 drop(str(folder / "partial.pyxres"))
 app.draw_all()
 assert len(pyxel.images) == 1
 assert tilemap.image_index_var == pyxel.tilemaps[0].imgsrc == 3
+
 previous_file = Path(small).read_bytes()
 app._save_button.trigger_event("press")
 assert app._save_failed
 assert Path(small).read_bytes() == previous_file
 assert pyxel.tilemaps[0].imgsrc == 3
+
 tilemap._image_picker.dec_button.trigger_event("press")
 assert tilemap.image_index_var == pyxel.tilemaps[0].imgsrc == 0
 app._save_button.trigger_event("press")
@@ -445,6 +451,7 @@ assert not app._save_failed
 pyxel.load(small)
 assert len(pyxel.images) == 1 and pyxel.tilemaps[0].imgsrc == 0
 app.draw_all()
+
 app.editor_type_var = 3
 app.update_all()
 app.draw_all()
@@ -623,10 +630,12 @@ path.mkdir()
 app._save_button.trigger_event("press")
 assert app._editor is editor
 assert pyxel.images[0].pget(0, 0) == 7
+
 editor.undo()
 assert pyxel.images[0].pget(0, 0) == old_canvas.pget(0, 0)
 editor.redo()
 assert pyxel.images[0].pget(0, 0) == 7
+
 app.update_all()
 messages = []
 text = pyxel.text
@@ -748,6 +757,7 @@ if is_tilemap:
     editor.tile_x_var = editor.tile_y_var = 7
 else:
     editor.color_var = 7
+
 pyxel.set_mouse_pos(panel.x + 5, panel.y + 5)
 pyxel.set_btn(pyxel.MOUSE_BUTTON_LEFT, True)
 app.update_all()
@@ -819,6 +829,7 @@ initial = pyxel.images[0].pget(1, 1)
 color = (initial + 1) % pyxel.num_user_colors
 old_editor.tool_var = TOOL_PENCIL
 old_editor.color_var = color
+
 pyxel.set_btnv(pyxel.MOUSE_POS_X, panel.x + 13)
 pyxel.set_btnv(pyxel.MOUSE_POS_Y, panel.y + 13)
 pyxel.set_btn(pyxel.MOUSE_BUTTON_LEFT, True)
@@ -868,6 +879,7 @@ pyxel.run = lambda update, draw: None
 app = App(str(folder / "empty.pyxres"), "tilemap" if kind == "tmx" else "image")
 editor = app._editors[int(kind == "tmx")]
 panel = editor._canvas_panel
+
 path = folder / f"dropped.{kind}"
 colors = list(pyxel.colors)
 pyxel.colors[:] = colors[pyxel.NUM_COLORS:]
@@ -890,6 +902,7 @@ else:
         pyxel.save(str(path))
         pyxel.images[0].pset(1, 1, 0)
 pyxel.colors[:] = colors
+
 editor.tool_var = TOOL_PENCIL
 pyxel.set_btnv(pyxel.MOUSE_POS_X, panel.x + 13)
 pyxel.set_btnv(pyxel.MOUSE_POS_Y, panel.y + 13)
@@ -897,18 +910,21 @@ pyxel.set_btn(pyxel.MOUSE_BUTTON_LEFT, True)
 app.update_all()
 assert Widget._mouse_capture_info.widget is panel
 assert panel.canvas_var.pget(1, 1) != panel._edit_canvas.pget(1, 1)
+
 pyxel.flip()
 pyxel._dropped_files = [str(path)]
 app.update_all()
 assert panel.canvas_var.pget(1, 1) == expected
 assert not panel._is_dragged
 assert Widget._mouse_capture_info.widget is None
+
 history = list(editor._history_list)
 pyxel.set_btn(pyxel.MOUSE_BUTTON_LEFT, False)
 pyxel.flip()
 app.update_all()
 assert panel.canvas_var.pget(1, 1) == expected
 assert editor._history_list == history
+
 if kind in ("png", "tmx"):
     stroke = (1, 0) if kind == "tmx" else 1
     empty = (0, 0) if kind == "tmx" else 0
@@ -1068,6 +1084,7 @@ for count in (241, 256):
     pyxel.colors[:] = colors
     editor.add_history({"marker": count})
     history = list(editor._history_list)
+
     pyxel._dropped_files = [path]
     app.update_all()
     app.draw_all()

@@ -47,6 +47,7 @@ test("Gist loading selects a unique project by its archive contents", async () =
   };
   const load = loadNamedFunction(source, "loadFromGist", context);
   const id = "0123456789abcdef0123";
+
   await load(id);
   assert.deepEqual(loaded, ["my-game"]);
   files = [other, notes];
@@ -84,6 +85,7 @@ test("Code Maker exports each edited file once and keeps nested files", async ()
     sanitizeProjectName: (name) => name,
     base64ToUint8: (value) => Buffer.from(value, "base64"),
   });
+
   const files = await build();
   assert.equal(files.get("game/main.py"), "print(1)");
   assert.equal(files.get("game/.pyxapp_startup_script"), "main.py");
@@ -192,6 +194,7 @@ test("source decoding waits for editor reset and releases Python globals", async
     window,
     resourceEditor: { contentWindow: { pyxelContext: context } },
   });
+
   const pending = decode(bytes, 1);
   assert.equal(unlocked, 0);
   context.resetPromise = null;
@@ -199,6 +202,7 @@ test("source decoding waits for editor reset and releases Python globals", async
   assert.equal(await pending, "decoded");
   assert.equal(unlocked, 1);
   assert.equal(destroyed, 1);
+
   fail = true;
   await assert.rejects(decode(bytes, 1), /bad encoding/);
   assert.equal(destroyed, 2);
@@ -247,6 +251,7 @@ test("a failed main.py decode leaves the previous project and editor intact", as
     resetResourceEditor: () =>
       assert.fail("resource editor must remain intact"),
   });
+
   await assert.rejects(
     load({ files }, "new", window._projectLoad),
     /bad encoding/,
@@ -449,6 +454,7 @@ for (const [surface, codeExtension, resourceExtension] of [
       'pyxel.LOAD("assets/test.PYXRES")',
       'pyxel.load("assets/image.PNG")',
     ].join("\n");
+
     const codeEvent = await targets[surface].drop({
       name: `example.${codeExtension}`,
       arrayBuffer: async () => new TextEncoder().encode(code).buffer,
@@ -594,6 +600,7 @@ test("Code Maker reads resources only after Python saving completes", async () =
     PYXEL_WORKING_DIRECTORY: "/work",
     uint8ToBase64: (bytes) => Buffer.from(bytes).toString("base64"),
   });
+
   const pending = copy();
   assert.deepEqual(calls, [], "unwind an existing Python save callback first");
   await pending;
@@ -662,6 +669,7 @@ test("Code Maker stops Run, File and Gist when resource saving fails", async () 
         context,
       );
     }
+
     await operation();
     assert.deepEqual(calls, [`${action} failed: disk full`]);
   }
@@ -714,6 +722,7 @@ for (const [stage, errorName] of [
       URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
       setTimeout: (fn) => fn(),
     });
+
     await save();
     const canceled = stage === "file picker" && errorName === "AbortError";
     const steps = [
@@ -761,6 +770,7 @@ test("Code Maker waits for every pending editor reset before saving resources", 
     PYXEL_WORKING_DIRECTORY: "/work",
     uint8ToBase64: (bytes) => Buffer.from(bytes).toString("base64"),
   });
+
   const pending = copy();
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(calls, []);

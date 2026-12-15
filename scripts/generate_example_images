@@ -493,7 +493,7 @@ def generate(number, destination):
 
             callbacks["draw"]()
             pyxel.flip()
-            if frame >= 1 and (frame == 1 or frame % interval == 0):
+            if frame == 1 or frame % interval == 0:
                 pyxel.screenshot(str(shot), scale=scale)
                 with Image.open(shot) as image:
                     frames.append(image.convert("RGB"))

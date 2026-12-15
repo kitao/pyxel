@@ -1681,6 +1681,7 @@ fn ray_vs_sphere_filtered_wide(
     if a < f64::from(1e-12_f32) {
         return None;
     }
+
     let midpoint = -(x * dx + y * dy + z * dz) / a;
     // Cross before subtracting the center; a distant origin can erase that offset.
     let cross = [
@@ -1713,6 +1714,7 @@ fn ray_vs_sphere_filtered_wide(
         return None;
     }
     let half_chord = (chord_squared / a).sqrt();
+
     for offset in [-half_chord, half_chord] {
         let root = midpoint + offset;
         if root < 0.0 {
@@ -1722,6 +1724,7 @@ fn ray_vs_sphere_filtered_wide(
         if t > max_distance {
             return None;
         }
+
         let (nx, ny, nz) = (
             closest[0] + dx * offset,
             closest[1] + dy * offset,
@@ -1735,6 +1738,7 @@ fn ray_vs_sphere_filtered_wide(
         if !accepts(point) {
             continue;
         }
+
         let length = (nx * nx + ny * ny + nz * nz).sqrt();
         let normal = if length > 0.0 {
             Vec3 {

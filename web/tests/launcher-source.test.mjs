@@ -42,6 +42,7 @@ test("source responses preserve bytes across chunks and isolate upstream headers
       headers: { Cookie: "fixture=local", Range: "bytes=3-" },
     },
   );
+
   const result = await worker.fetch(request, {});
   assert.equal(remote.mock.callCount(), 1);
   assert.equal(result.status, 200);

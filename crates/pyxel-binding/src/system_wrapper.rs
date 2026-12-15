@@ -241,6 +241,13 @@ fn _reset_statics() {
 #[cfg(not(target_os = "emscripten"))]
 #[allow(clippy::used_underscore_items)]
 #[pyfunction]
+fn _advance_headless_frame() -> PyResult<()> {
+    Pyxel::advance_headless_frame().map_err(pyo3::exceptions::PyRuntimeError::new_err)
+}
+
+#[cfg(not(target_os = "emscripten"))]
+#[allow(clippy::used_underscore_items)]
+#[pyfunction]
 fn _pid_exists(pid: u32) -> bool {
     let system = sysinfo::System::new_all().expect("failed to query processes");
     system.process(sysinfo::Pid::from_u32(pid)).is_some()
@@ -263,6 +270,9 @@ pub fn add_system_functions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(target_os = "emscripten")]
     m.add_function(wrap_pyfunction!(_reset_statics, m)?)?;
     #[cfg(not(target_os = "emscripten"))]
-    m.add_function(wrap_pyfunction!(_pid_exists, m)?)?;
+    {
+        m.add_function(wrap_pyfunction!(_advance_headless_frame, m)?)?;
+        m.add_function(wrap_pyfunction!(_pid_exists, m)?)?;
+    }
     Ok(())
 }

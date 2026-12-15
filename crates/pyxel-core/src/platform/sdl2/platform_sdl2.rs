@@ -76,8 +76,7 @@ pub struct PlatformSdl2 {
     pub audio_userdata: *mut c_void,
     #[cfg(not(target_os = "emscripten"))]
     audio_subsystem_initialized: bool,
-    pub mouse_x: i32,
-    pub mouse_y: i32,
+    pub mouse_pos: Option<(i32, i32)>,
     pub key_modifiers: SDL_Keymod,
     pub is_wayland: bool,
     pub gamepads: Vec<GamepadSlot>,
@@ -99,8 +98,7 @@ impl PlatformSdl2 {
             audio_userdata: null_mut(),
             #[cfg(not(target_os = "emscripten"))]
             audio_subsystem_initialized: false,
-            mouse_x: i32::MIN,
-            mouse_y: i32::MIN,
+            mouse_pos: None,
             key_modifiers: KMOD_NONE,
             is_wayland: false,
             gamepads: Vec::new(),

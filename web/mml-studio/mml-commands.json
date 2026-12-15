@@ -148,7 +148,7 @@
         "en": "Sets the tone. The initial tones are 0:Triangle / 1:Square / 2:Pulse / 3:Noise. Default is 0.",
         "cn": "设置音色。初始音色为 0:Triangle / 1:Square / 2:Pulse / 3:Noise。默认值为 0。",
         "de": "Setzt den Klang. Die anfänglichen Klänge sind 0:Triangle / 1:Square / 2:Pulse / 3:Noise. Standard ist 0.",
-        "es": "Establece el tono. Los tonos iniciales son 0:Triangle / 1:Square / 2:Pulse / 3:Noise. Por defecto es 0.",
+        "es": "Establece el timbre. Los timbres iniciales son 0:Triangle / 1:Square / 2:Pulse / 3:Noise. Por defecto es 0.",
         "fr": "Définit le timbre. Les timbres initiaux sont 0:Triangle / 1:Square / 2:Pulse / 3:Noise. Par défaut : 0.",
         "it": "Imposta il timbro. I timbri iniziali sono 0:Triangle / 1:Square / 2:Pulse / 3:Noise. Predefinito: 0.",
         "ja": "音色を指定する。初期状態の音色は 0:Triangle / 1:Square / 2:Pulse / 3:Noise。デフォルトは 0。",

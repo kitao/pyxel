@@ -1353,24 +1353,13 @@ fn snapshot_nodes(root: &Bound<'_, PyAny>) -> PyResult<Vec<Py<PyAny>>> {
     Ok(nodes)
 }
 
-fn is_in_subtree(node: &pyxel::cube::RcNode, root: &pyxel::cube::RcNode) -> bool {
-    let mut current = Some(node.clone());
-    while let Some(node) = current {
-        if Rc::ptr_eq(&node, root) {
-            return true;
-        }
-        current = InnerNode::parent(&node);
-    }
-    false
-}
-
 fn traverse_update(root: &Bound<'_, PyAny>) -> PyResult<()> {
     let root_inner = root.cast::<Node>()?.borrow().inner.clone();
     let py = root.py();
     for node in snapshot_nodes(root)? {
         let node = node.bind(py);
         let inner = node.cast::<Node>()?.borrow().inner.clone();
-        if is_in_subtree(&inner, &root_inner) && InnerNode::effective_active(&inner) {
+        if InnerNode::effective_active(&inner, Some(&root_inner)) {
             node.call_method0("on_update")?;
         }
     }
@@ -1380,7 +1369,7 @@ fn traverse_update(root: &Bound<'_, PyAny>) -> PyResult<()> {
 // Pre-order playback traversal that follows the active cascade.
 fn traverse_motion_players(root: &Bound<'_, PyAny>) -> PyResult<()> {
     let parent = InnerNode::parent(&root.cast::<Node>()?.borrow().inner);
-    if parent.is_some_and(|parent| !InnerNode::effective_active(&parent)) {
+    if parent.is_some_and(|parent| !InnerNode::effective_active(&parent, None)) {
         return Ok(());
     }
 
@@ -1441,7 +1430,7 @@ fn traverse_draw(root: &Bound<'_, PyAny>) -> PyResult<()> {
         let node = node.bind(py);
         let node_bound = node.cast::<Node>()?;
         let inner = node_bound.borrow().inner.clone();
-        if !is_in_subtree(&inner, &root_inner) || !InnerNode::effective_visible(&inner) {
+        if !InnerNode::effective_visible(&inner, Some(&root_inner)) {
             continue;
         }
         reset_draw_state();

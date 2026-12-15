@@ -414,6 +414,94 @@ class TestSystemFlow:
         after = pyxel.frame_count
         assert after == before + 1
 
+    @pytest.mark.parametrize("loop", ["run", "flip", "_advance_headless_frame"])
+    def test_headless_frame_stepping_advances_sound_with_frames(self, loop):
+        code = """
+import sys
+import time
+
+import pyxel
+
+pyxel.init(8, 8, fps=59, headless=True)
+pyxel.sounds[0].set("c4", "t", "6", "n", 240)
+pyxel.play(0, 0)
+time.sleep(0.2)  # Wall time must not advance the sound.
+
+
+def update():
+    if pyxel.frame_count in (0, 1, 59):
+        print(round(pyxel.play_pos(0)[1] * 22050), flush=True)
+    if pyxel.frame_count == 1200:
+        pyxel.quit()
+
+
+if sys.argv[1] == "run":
+    pyxel.run(update, lambda: pyxel.cls(0))
+else:
+    present = getattr(pyxel.pyxel_binding, sys.argv[1])
+    while True:
+        update()
+        present()
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", code, loop],
+            env={**os.environ, "PYXEL_HEADLESS_STEP": "1", "SDL_AUDIODRIVER": "dummy"},
+            capture_output=True,
+            text=True,
+            timeout=10,  # 1200 real-time frames would take over 20 seconds.
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        # Fractional samples must carry over to exactly one second after 59 frames.
+        assert list(map(int, result.stdout.splitlines())) == [0, 22050 // 59, 22050]
+
+    def test_headless_presentation_with_realtime_audio(self):
+        code = """
+import time
+
+import pyxel
+
+advance = pyxel.pyxel_binding._advance_headless_frame
+try:
+    advance()
+except RuntimeError as error:
+    assert str(error) == "headless frame advancement requires headless initialization"
+else:
+    raise AssertionError("frame advancement before headless initialization succeeded")
+
+pyxel.init(16, 16, fps=1, headless=True)
+pyxel.sounds[0].set("c4" * 5, "t", "7", "n", 240)
+pyxel.play(0, 0)
+# The ordinary headless audio device advances even before the first frame.
+while pyxel.play_pos(0)[1] == 0:
+    time.sleep(0.01)
+
+pyxel.perf_monitor(True)
+pyxel.set_btn(pyxel.KEY_A, True)
+assert pyxel.btnp(pyxel.KEY_A)
+advance()
+assert pyxel.frame_count == 1
+assert pyxel.btn(pyxel.KEY_A) and not pyxel.btnp(pyxel.KEY_A)
+assert any(pyxel.pget(x, y) == 9 for y in range(6) for x in range(16))
+
+for _ in range(20):
+    advance()
+assert pyxel.frame_count == 21
+# Rendering 21 seconds of frame-driven audio would have finished this 10-second sound.
+assert pyxel.play_pos(0) is not None
+"""
+        env = {**os.environ, "SDL_AUDIODRIVER": "dummy"}
+        env.pop("PYXEL_HEADLESS_STEP", None)
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,  # Waiting for each presentation would take 20 seconds.
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+
     def test_quit(self):
         # quit() exits the process, so run in a subprocess.
         result = subprocess.run(
@@ -504,6 +592,7 @@ raise AssertionError("reset() returned")
     def test_reset(self, watching):
         env = os.environ.copy()
         env["SDL_AUDIODRIVER"] = "dummy"
+        env[pyxel.WINDOW_STATE_ENV] = "-4 6 320 240"
         env.pop("PYXEL_RESET_TEST_DONE", None)
         env.pop(pyxel.WATCH_STATE_FILE_ENV, None)
         if watching:
@@ -514,7 +603,7 @@ import os
 import sys
 
 if os.environ.pop("PYXEL_RESET_TEST_DONE", None) == "1":
-    print("reset completed", flush=True)
+    print(os.environ["PYXEL_WINDOW_STATE"], flush=True)
     sys.exit(0)
 
 os.environ["PYXEL_RESET_TEST_DONE"] = "1"
@@ -522,6 +611,7 @@ os.environ["PYXEL_RESET_TEST_DONE"] = "1"
 import pyxel
 
 pyxel.init(64, 64, headless=True)
+pyxel.flip()
 pyxel.reset()
 raise AssertionError("reset() returned")
 """
@@ -541,7 +631,7 @@ raise AssertionError("reset() returned")
             assert result.stdout == b""
         else:
             assert result.returncode == 0, result.stderr.decode()
-            assert result.stdout == b"reset completed\n"
+            assert result.stdout == b"-4 6 320 240\n"
 
 
 @pytest.mark.parametrize(

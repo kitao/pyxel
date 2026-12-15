@@ -611,6 +611,7 @@ def test_from_glb_accepts_animation_times_rounded_to_same_frame(tmp_path):
     node.apply_motion(mesh.motions[0], 0.0)
     assert mesh.motions[0].length == 0.0
     assert node.find_by_name("actor")[0].transform.pos == Vec3.ZERO
+
     node.play_motion(mesh.motions[0], loop=False)
     actor = node.find_by_name("actor")[0]
     actor.transform = Mat4.from_translation(Vec3(123, 0, 0))

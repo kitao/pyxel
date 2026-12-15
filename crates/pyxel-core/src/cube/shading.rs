@@ -48,6 +48,7 @@ impl Shading {
         let mut unique: Vec<_> = (0..palette.len()).collect();
         unique.sort_by_key(|&i| palette[i]);
         unique.dedup_by_key(|i| palette[*i]);
+
         let candidates = make_candidates(&colors, &unique);
         let choices: Vec<_> = unique
             .iter()
@@ -58,6 +59,7 @@ impl Shading {
             .zip(&choices)
             .map(|(&source, selected)| plan_ramp(source, &colors, &candidates, selected, &[]))
             .collect();
+
         // Resolve texture-color collisions against the other ramps, not just
         // against each color's target in isolation. RGB order keeps this
         // deterministic when the palette is reordered.
@@ -78,10 +80,12 @@ impl Shading {
                 ramps[position] = row;
             }
         }
+
         let mut data = vec![[(0, 0); LEVEL_COUNT]; palette.len()];
         for (&source, row) in unique.iter().zip(ramps) {
             data[source] = row.map(|i| candidates[i].entry);
         }
+
         for source in 0..palette.len() {
             let canonical = unique
                 .binary_search_by_key(&palette[source], |&i| palette[i])
@@ -323,6 +327,7 @@ fn plan_ramp(
         }
         cost
     };
+
     let count = selected.len();
     let mut costs = vec![f32::INFINITY; count];
     let mut previous = vec![vec![0; count]; LEVEL_COUNT];
@@ -361,6 +366,7 @@ fn plan_ramp(
         }
         costs = next;
     }
+
     let mut current = (0..count)
         .min_by(|&a, &b| costs[a].total_cmp(&costs[b]))
         .unwrap();

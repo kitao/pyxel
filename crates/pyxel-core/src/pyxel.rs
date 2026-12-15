@@ -51,6 +51,11 @@ pub fn pyxel() -> RefMut<'static, Pyxel> {
     })
 }
 
+pub fn frame_count() -> u32 {
+    // Input needs the full elapsed time even when the public counter wraps.
+    *elapsed_frames() as u32
+}
+
 pub fn frame_seconds() -> f32 {
     // Scene updates also work before a window or headless engine is initialized.
     PYXEL.with(|instance| {
@@ -179,7 +184,7 @@ macro_rules! define_audio_global {
 define_static!(is_headless, IS_HEADLESS, bool, false);
 define_static!(width, WIDTH, u32, 0);
 define_static!(height, HEIGHT, u32, 0);
-define_static!(frame_count, FRAME_COUNT, u32, 0);
+define_static!(elapsed_frames, ELAPSED_FRAMES, u64, 0);
 
 // Input
 define_static!(mouse_x, MOUSE_X, i32, 0);
@@ -226,7 +231,7 @@ pub fn init(
     *is_headless() = headless;
     *width() = w;
     *height() = h;
-    *frame_count() = 0;
+    *elapsed_frames() = 0;
     let title = title.unwrap_or(DEFAULT_TITLE);
     let quit_key = quit_key.unwrap_or(DEFAULT_QUIT_KEY);
     let fps = fps.unwrap_or(DEFAULT_FPS);
@@ -260,6 +265,7 @@ pub fn init(
 
     let system = System::new(fps, quit_key, headless);
     let resource = Resource::new(capture_scale, capture_sec, fps);
+    let use_audio_device = system.frame_audio.is_none();
     let input = Input::new();
     let graphics = if headless {
         None
@@ -273,7 +279,9 @@ pub fn init(
         graphics,
     });
 
-    Audio::start();
+    if use_audio_device {
+        Audio::start();
+    }
     if !headless {
         pyxel().update_screen_params();
         pyxel()
@@ -360,7 +368,7 @@ pub fn reset_statics() {
     *is_headless() = false;
     *width() = 0;
     *height() = 0;
-    *frame_count() = 0;
+    *elapsed_frames() = 0;
     *mouse_x() = 0;
     *mouse_y() = 0;
     *mouse_wheel() = 0;

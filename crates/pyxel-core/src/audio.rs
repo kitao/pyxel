@@ -67,6 +67,34 @@ impl AudioStreamRenderer {
     }
 }
 
+pub(crate) struct FrameAudio {
+    renderer: AudioStreamRenderer,
+    sample_remainder: u64,
+}
+
+impl FrameAudio {
+    pub fn new() -> Self {
+        Self {
+            renderer: AudioStreamRenderer::new(),
+            sample_remainder: 0,
+        }
+    }
+
+    pub fn advance(&mut self, fps: u32) {
+        // Carry fractional samples across frames, including rates above the sample rate.
+        self.sample_remainder += u64::from(AUDIO_SAMPLE_RATE);
+        let mut samples = (self.sample_remainder / u64::from(fps)) as usize;
+        self.sample_remainder %= u64::from(fps);
+
+        let mut buffer = [0; AUDIO_BUFFER_SAMPLES as usize];
+        while samples > 0 {
+            let count = samples.min(buffer.len());
+            self.renderer.render(&mut buffer[..count]);
+            samples -= count;
+        }
+    }
+}
+
 impl Audio {
     // Audio output
 

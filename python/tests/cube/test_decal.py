@@ -156,7 +156,7 @@ def test_decal_leaves_linework_and_solids_unchanged(mode):
     result = render(Drawing(draw))
 
     # Exact comparison ensures decal neither suppresses nor projects these calls.
-    # Capture normal rendering by clearing the mode immediately after its setter.
+    # Ignore the requested distance to render the same calls without decals.
     class Ordinary(Drawing):
         def decal(self, distance=None):
             super().decal()

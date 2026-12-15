@@ -88,6 +88,7 @@ pyxel.run(lambda: None, lambda: pyxel.cls(3))`;
       window.pyxelContext.pyodide.runPython("pyxel.VERSION"),
     ),
   ).toBe(version);
+
   await reset(noInit);
   await expect
     .poll(() => page.evaluate(() => window.runtimeExecutions))
@@ -169,6 +170,34 @@ pyxel.flip()`;
     );
   });
 }
+
+test("a stationary mouse tracks the resized screen", async ({
+  page,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  const errors = await startDevelopmentRuntime(
+    page,
+    baseURL,
+    `import pyxel
+pyxel.init(64, 48)
+pyxel.run(lambda: None, lambda: pyxel.cls(0))`,
+  );
+  const mousePosition = () =>
+    page.evaluate(() =>
+      window.pyxelContext.pyodide.runPython(
+        "str((pyxel.mouse_x, pyxel.mouse_y))",
+      ),
+    );
+
+  await page.mouse.move(475, 315);
+  await expect.poll(mousePosition).toBe("(47, 31)");
+  await page.evaluate(() =>
+    window.pyxelContext.pyodide.runPython("pyxel.resize(32, 24)"),
+  );
+  await expect.poll(mousePosition).toBe("(23, 15)");
+  expect(errors).toEqual([]);
+});
 
 test("Web file drops reach one input frame and are cleared by reset", async ({
   page,
@@ -340,6 +369,7 @@ sys.stdout.buffer.write(project.getvalue())
     new URL("/web/code-maker/pyxel-project.zip", showcaseURL).href,
     (route) => route.fulfill({ contentType: "application/zip", body: project }),
   );
+
   await page.goto(new URL("/web/code-maker/", showcaseURL).href);
   await expect(page.locator("#resource-editor")).toHaveAttribute(
     "src",
@@ -359,6 +389,7 @@ sys.stdout.buffer.write(project.getvalue())
       ),
     )
     .toBeGreaterThan(1);
+
   const bytes = await editor.evaluate(() => {
     const pyodide = window.pyxelContext.pyodide;
     pyodide.runPython(`

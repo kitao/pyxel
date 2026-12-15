@@ -1,5 +1,14 @@
 # Change Log
 
+## 3.0.8
+
+- Sped up pyxel-mcp runs at the game's FPS with frame-synced audio
+- Sped up Pyxel Cube updates and drawing in deep node hierarchies
+- Fixed old button presses and releases recurring after 2³² frames
+- Fixed stale mouse coordinates after resizing the screen
+- Preserved window position and size across headless resets
+- Clarified setup instructions, export names, and Spanish audio terms
+
 ## 3.0.7
 
 - Sped up perspective drawing

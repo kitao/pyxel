@@ -53,6 +53,7 @@ test("Cube keeps drawing and model playback visible and advanced classes optiona
   for (const id of advancedClasses) {
     await expect(page.locator(`#${id}`)).toBeHidden();
   }
+
   await page.locator("#advanced-toggle").check();
   for (const id of advancedClasses) {
     await expect(page.locator(`#${id}`)).toBeVisible();
@@ -86,6 +87,7 @@ for (const saved of [null, "0"]) {
       await expect(page.locator("#advanced-toggle")).not.toBeChecked();
       await expect(page.locator(`#${id}`)).toBeHidden();
     }
+
     await page.goto("/pyxel/api-reference/#font");
     await expect(page.locator("#advanced-toggle")).toBeChecked();
     await expect(page.locator("#font")).toBeVisible();

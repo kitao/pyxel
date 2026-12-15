@@ -76,8 +76,8 @@ mod tests {
     fn test_clear_depth_fills_far() {
         let c = Camera::new();
         rc_mut!(&c).ensure_depth(2, 2);
-        rc_mut!(&c).depth[0] = 0.0;
+        rc_mut!(&c).depth.fill(0.0);
         rc_mut!(&c).clear_depth();
-        assert!(rc_ref!(&c).depth.iter().all(|&d| d == f32::INFINITY));
+        assert_eq!(rc_ref!(&c).depth, [f32::INFINITY; 4]);
     }
 }

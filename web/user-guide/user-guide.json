@@ -640,16 +640,16 @@
     },
     "creating_program_try": {
       "en": "On desktop, save the code as {0} and run {1}. In {2}, replace the starter code with this example and press Run. A green square appears.",
-      "cn": "在桌面版中，将代码保存为 {0}，然后运行 {1}。如果使用 {2}，用这个示例替换初始代码，再点击 Run。屏幕上会出现一个绿色方块。",
-      "de": "Speichern Sie den Code auf dem Desktop als {0} und führen Sie {1} aus. Ersetzen Sie in {2} den vorgegebenen Code durch dieses Beispiel und klicken Sie auf Run. Ein grünes Quadrat erscheint.",
+      "cn": "在桌面版中，将代码保存为 {0}，然后运行 {1}。如果使用 {2}，请用这个示例替换初始代码，再点击 Run。屏幕上会出现一个绿色方块。",
+      "de": "In der Desktop-Version speichern Sie den Code als {0} und führen {1} aus. Ersetzen Sie in {2} den vorgegebenen Code durch dieses Beispiel und klicken Sie auf Run. Ein grünes Quadrat erscheint.",
       "es": "En la versión de escritorio, guarde el código como {0} y ejecute {1}. En {2}, sustituya el código inicial por este ejemplo y pulse Run. Aparecerá un cuadrado verde.",
       "fr": "Sur ordinateur, enregistrez le code dans {0} et lancez {1}. Dans {2}, remplacez le code initial par cet exemple et cliquez sur Run. Un carré vert apparaît.",
       "it": "Nella versione desktop, salvare il codice come {0} ed eseguire {1}. In {2}, sostituire il codice iniziale con questo esempio e premere Run. Sullo schermo appare un quadrato verde.",
       "ja": "デスクトップ版では、コードを {0} に保存して {1} を実行します。{2} では、最初から入っているコードをこの例に置き換えて Run を押します。緑色の四角形が表示されます。",
-      "ko": "데스크톱에서는 코드를 {0}로 저장하고 {1}을 실행하세요. {2}에서는 기본 코드를 이 예제로 바꾸고 Run을 누르세요. 초록색 정사각형이 나타납니다.",
+      "ko": "데스크톱에서는 코드를 {0}로 저장하고 {1} 명령어를 실행하세요. {2}에서는 기본 코드를 이 예제로 바꾸고 Run을 누르세요. 초록색 정사각형이 나타납니다.",
       "pt": "No computador, salve o código como {0} e execute {1}. No {2}, substitua o código inicial por este exemplo e clique em Run. Um quadrado verde aparecerá na tela.",
       "ru": "В настольной версии сохраните код в файле {0} и выполните команду {1}. В {2} замените начальный код этим примером и нажмите Run. На экране появится зелёный квадрат.",
-      "tr": "Masaüstünde kodu {0} adıyla kaydedip {1} komutunu çalıştırın. {2} kullanıyorsanız başlangıç kodunu bu örnekle değiştirip Run düğmesine basın. Ekranda yeşil bir kare belirir.",
+      "tr": "Masaüstü sürümünde kodu {0} adıyla kaydedip {1} komutunu çalıştırın. {2} kullanıyorsanız başlangıç kodunu bu örnekle değiştirip Run düğmesine basın. Ekranda yeşil bir kare belirir.",
       "uk": "У настільній версії збережіть код у файлі {0} і виконайте команду {1}. У {2} замініть початковий код цим прикладом і натисніть Run. На екрані з'явиться зелений квадрат."
     },
     "creating_program_run_desc": {
@@ -1018,7 +1018,7 @@
     },
     "dist_create": {
       "en": "If your application is in the {0} folder, run this command from its parent directory. It creates {1} there.",
-      "cn": "如果应用在 {0} 文件夹中，在该文件夹的上一级目录运行以下命令。命令会在当前目录创建 {1}。",
+      "cn": "如果应用在 {0} 文件夹中，请在该文件夹的上一级目录运行以下命令。命令会在当前目录创建 {1}。",
       "de": "Wenn Ihre Anwendung im Ordner {0} liegt, führen Sie den folgenden Befehl im übergeordneten Verzeichnis aus. Dort wird {1} erstellt.",
       "es": "Si su aplicación está en la carpeta {0}, ejecute el siguiente comando desde el directorio que la contiene. Allí se creará {1}.",
       "fr": "Si votre application se trouve dans le dossier {0}, exécutez la commande suivante depuis le répertoire parent. Le fichier {1} y sera créé.",
@@ -1052,7 +1052,7 @@
       "fr": "Les métadonnées peuvent être affichées à l'exécution en les indiquant au format suivant dans le script de démarrage. Si vous indiquez des métadonnées, {0} et {1} sont obligatoires ; les autres champs sont facultatifs.",
       "it": "I metadati possono essere visualizzati durante l'esecuzione specificandoli nel seguente formato all'interno dello script di avvio. Quando si specificano i metadati, {0} e {1} sono obbligatori; gli altri campi sono facoltativi.",
       "ja": "起動スクリプトに次の形式でメタデータを記載すると、実行時に表示されます。メタデータを記載する場合、{0} と {1} は必須で、それ以外のフィールドは省略可能です。",
-      "ko": "시작 스크립트에 다음 형식으로 메타데이터를 지정하면 실행 중에 표시됩니다. 메타데이터를 작성할 때 {0}과 {1}은 필수이며, 나머지 필드는 생략할 수 있습니다.",
+      "ko": "시작 스크립트에 다음 형식으로 메타데이터를 지정하면 실행 중에 표시됩니다. 메타데이터를 작성할 때는 {0}과 {1} 필드가 필수이며, 나머지 필드는 생략할 수 있습니다.",
       "pt": "Os metadados podem ser exibidos em tempo de execução ao especificá-los no seguinte formato dentro do script de inicialização. Ao especificar metadados, {0} e {1} são obrigatórios; os demais campos são opcionais.",
       "ru": "Метаданные можно отображать во время выполнения, указав их в следующем формате в стартовом скрипте. При указании метаданных поля {0} и {1} обязательны; остальные поля можно опустить.",
       "tr": "Meta veriler, başlatma betiğinde aşağıdaki biçimde belirtilerek çalışma zamanında görüntülenebilir. Meta veri belirtirken {0} ve {1} zorunludur; diğer alanlar isteğe bağlıdır.",

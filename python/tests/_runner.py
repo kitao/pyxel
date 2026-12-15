@@ -120,9 +120,10 @@ def _run_editor(editor, resource_file, out_dir):
         _editor_press(captured, pyxel.KEY_3)
         _editor_click(captured, 76, 81)
     elif editor == "tilemap":
-        _editor_click(captured, 15, 136, pyxel.MOUSE_BUTTON_RIGHT)
+        # Pick a floor tile and fill the platform above it.
+        _editor_click(captured, 15, 140, pyxel.MOUSE_BUTTON_RIGHT)
         _editor_press(captured, pyxel.KEY_B)
-        _editor_click(captured, 67, 40)
+        _editor_click(captured, 67, 100)
     elif editor == "sound":
         for key in [pyxel.KEY_Z, pyxel.KEY_X, pyxel.KEY_C, pyxel.KEY_V, pyxel.KEY_B]:
             _editor_press(captured, key, pyxel.KEY_RETURN)

@@ -342,25 +342,27 @@ impl Node {
         opacity
     }
 
-    // Active and visible are false if any ancestor disables them.
-    pub fn effective_active(node: &RcNode) -> bool {
-        if !rc_ref!(node).active {
-            return false;
-        }
-        match Self::parent(node) {
-            Some(parent) => Self::effective_active(&parent),
-            None => true,
-        }
+    pub fn effective_active(node: &RcNode, root: Option<&RcNode>) -> bool {
+        Self::is_enabled(node, root, |node| node.active)
     }
 
-    pub fn effective_visible(node: &RcNode) -> bool {
-        if !rc_ref!(node).visible {
-            return false;
+    pub fn effective_visible(node: &RcNode, root: Option<&RcNode>) -> bool {
+        Self::is_enabled(node, root, |node| node.visible)
+    }
+
+    // Callbacks can reparent a node. Ancestors above the traversal root still apply.
+    fn is_enabled(node: &RcNode, root: Option<&RcNode>, enabled: impl Fn(&Self) -> bool) -> bool {
+        let mut in_subtree = root.is_none();
+        let mut current = Some(node.clone());
+        while let Some(node) = current {
+            let state = rc_ref!(&node);
+            if !enabled(&state) {
+                return false;
+            }
+            in_subtree |= root.is_some_and(|root| Rc::ptr_eq(&node, root));
+            current = state.parent.as_ref().and_then(Weak::upgrade);
         }
-        match Self::parent(node) {
-            Some(parent) => Self::effective_visible(&parent),
-            None => true,
-        }
+        in_subtree
     }
 }
 
@@ -592,10 +594,10 @@ mod tests {
         let p = Node::new();
         let c = Node::new();
         Node::add_child(&p, &c);
-        assert!(Node::effective_active(&c));
+        assert!(Node::effective_active(&c, None));
 
         rc_mut!(&p).active = false;
-        assert!(!Node::effective_active(&c));
+        assert!(!Node::effective_active(&c, None));
     }
 
     #[test]
@@ -603,10 +605,10 @@ mod tests {
         let p = Node::new();
         let c = Node::new();
         Node::add_child(&p, &c);
-        assert!(Node::effective_visible(&c));
+        assert!(Node::effective_visible(&c, None));
 
         rc_mut!(&p).visible = false;
-        assert!(!Node::effective_visible(&c));
+        assert!(!Node::effective_visible(&c, None));
     }
 
     #[test]

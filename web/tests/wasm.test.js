@@ -40,6 +40,7 @@ test("file drops preserve bytes and queue events only for supporting wheels", ()
     const drop = loadNamedFunction(pyxelSource, "dropFileToPyxel", context);
     const read = loadArrowFunction(pyxelSource, "_readDroppedFile", context);
     const bytes = Uint8Array.from([0, 128, 255]).buffer;
+
     drop("ignored.txt", bytes);
     assert.deepEqual(files, []);
     assert.equal(read(), undefined);
@@ -85,6 +86,7 @@ test("failed file writes do not enqueue drop events", () => {
     _pendingDroppedFiles: pending,
   };
   const drop = loadNamedFunction(pyxelSource, "dropFileToPyxel", context);
+
   assert.throws(() => drop("file.txt", new ArrayBuffer(0)), /write failed/);
   assert.deepEqual(pending, []);
 });
@@ -152,6 +154,7 @@ test("fatal errors retain their overlay before and after stderr initialization",
       stderr("Traceback (most recent call last):");
       stderr("ValueError: pending application error");
     }
+
     context._displayFatalErrorOverlay("fatal runtime error");
     if (initializeStderr) stderr("ValueError: late application error");
     for (const callback of tasks) callback();
@@ -194,6 +197,7 @@ const loadVirtualGamepad = ({ touchDevice = true, mode = "enabled" } = {}) => {
   const screen = {
     style: {},
     appendChild(element) {
+      assert.ok(!elements.has(element.id));
       elements.set(element.id, element);
     },
   };
@@ -236,7 +240,7 @@ const loadVirtualGamepad = ({ touchDevice = true, mode = "enabled" } = {}) => {
         selector === "canvas#canvas" ? { style: {} } : screen,
       createElement: () => ({
         getBoundingClientRect() {
-          return rects[this.id];
+          return { ...rects[this.id] };
         },
       }),
     }),
@@ -972,6 +976,7 @@ test("bootstrap hosts Pyodide on kitao.dev and keeps package downloads on the CD
     },
     PYXEL_WORKING_DIRECTORY: "/pyxel_working_directory",
   });
+
   assert.equal(await bootstrap({}), pyodide);
   const runtime = new URL(scriptUrl);
   const packages = new URL(options.packageBaseUrl);
@@ -1277,6 +1282,7 @@ test("lazy Python modules use framed bytes while other assets keep their origina
     root,
     moduleRoot,
   );
+
   fs.stat("pkg/mod#.py");
   fs.stat("pkg/mod#.py");
   fs.stat("tile.png");
@@ -1286,6 +1292,7 @@ test("lazy Python modules use framed bytes while other assets keep their origina
     moduleRoot + "/pkg/mod%23.py",
     root + "/tile.png",
   ]);
+
   fs.stat("unframed.py");
   assert.equal(files.has("/work/unframed.py"), false);
 });
@@ -1340,6 +1347,7 @@ test("a named web run retries a missing script and preserves its source bytes", 
   const root = "https://game.test";
   context._preloadRunScript = context._hookFileOperations(pyodide, root);
   const params = { command: "run", name: "src/game" };
+
   await context._executePyxelCommand(pyodide, params);
   await context._executePyxelCommand(pyodide, params);
   assert.deepEqual(requests, [`${root}/src/game.py`, `${root}/src/game.py`]);
@@ -1585,6 +1593,7 @@ test("runtime resets serialize requests and discard previous input and traceback
     "_hookPythonError",
     context,
   )(pyodide);
+
   stderr("Traceback (most recent call last):");
   stderr("ValueError: previous application");
   const reset = loadNamedFunction(pyxelSource, "resetPyxel", context);
@@ -1615,6 +1624,7 @@ test("runtime resets serialize requests and discard previous input and traceback
   for (const callback of stderrTasks) callback();
   stderrTasks.clear();
   assert.deepEqual(errors, []);
+
   stderr("Traceback (most recent call last):");
   stderr("ValueError: new application");
   for (const callback of stderrTasks) callback();
@@ -1664,6 +1674,7 @@ test("a queued reset preserves fatal reload recovery", async () => {
       context,
     );
     const reset = loadNamedFunction(pyxelSource, "resetPyxel", context);
+
     await Promise.all([reset(), reset()]);
     assert.deepEqual(calls, ["reset failed", "reload"]);
     assert.equal(context.window.pyxelContext.resetPromise, null);

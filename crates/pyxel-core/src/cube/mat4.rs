@@ -618,6 +618,7 @@ impl Mat4 {
         let m = self.data.map(|row| row.map(f64::from));
         let mut expansion = [0.0_f64; 96];
         let mut len = 0;
+
         for i in 0..4 {
             for j in 0..4 {
                 if j == i {
@@ -632,6 +633,7 @@ impl Mat4 {
                     if a == 0.0 || b == 0.0 || c == 0.0 || d == 0.0 {
                         continue;
                     }
+
                     let negative = !((i > j) as u8
                         + (i > k) as u8
                         + (i > l) as u8
@@ -644,6 +646,7 @@ impl Mat4 {
                     let abc_error = ab.mul_add(c, -abc);
                     let high = abc * d;
                     let low = abc_error * d;
+
                     for term in [abc_error.mul_add(d, -low), low, abc.mul_add(d, -high), high] {
                         if term == 0.0 {
                             continue;
@@ -670,6 +673,7 @@ impl Mat4 {
                 }
             }
         }
+
         expansion[..len].iter().sum()
     }
 

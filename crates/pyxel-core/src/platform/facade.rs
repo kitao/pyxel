@@ -174,6 +174,12 @@ pub fn set_mouse_pos(x: i32, y: i32) {
     }
 }
 
+pub fn invalidate_mouse_pos() {
+    if !is_headless() {
+        with_platform_mut(|platform| platform.mouse_pos = None);
+    }
+}
+
 pub fn set_mouse_visible(visible: bool) {
     if !is_headless() {
         with_platform_mut(|platform| platform.set_mouse_visible(visible));

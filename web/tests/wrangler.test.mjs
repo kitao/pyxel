@@ -120,12 +120,14 @@ test('Wrangler runs from this project with its config and an empty env file', as
   assert.equal(options.cwd, project);
   assert.equal(options.stdio, 'inherit');
   assert.equal(options.env.CLOUDFLARE_AUTH_USE_KEYRING, 'true');
+
   await assert.rejects(runWrangler(['login'], { env, spawn: fakeSpawn(calls) }), /Use deploy/);
   await assert.rejects(
     runWrangler(['deploy', '--dry-run'], { env: { CF_API_TOKEN: 'x' }, spawn: fakeSpawn(calls) }),
     /keychain/,
   );
   assert.equal(calls.length, 1);
+
   assert.equal(await runWrangler(['deploy', '--dry-run'], { env, spawn: fakeSpawn([], 3) }), 3);
   const failing = () => {
     const child = new EventEmitter();
@@ -181,6 +183,7 @@ test('a strict deploy runs only when the site files are committed', async () => 
     });
     return { code, git, calls };
   };
+
   const clean = await deploy({ status: 0, stdout: '' }, { PATH: '/usr/bin', GIT_DIR: '/x' });
   assert.equal(clean.code, 0);
   assert.equal(clean.calls.length, 1);
@@ -190,6 +193,7 @@ test('a strict deploy runs only when the site files are committed', async () => 
   assert.equal(git.options.cwd, project);
   // Inherited variables such as GIT_DIR must not redirect the check.
   assert.deepEqual(git.options.env, { PATH: '/usr/bin' });
+
   await assert.rejects(
     deploy({ status: 0, stdout: ' M index.html\n' }),
     /Commit these files[^]*index\.html/,
@@ -198,6 +202,7 @@ test('a strict deploy runs only when the site files are committed', async () => 
     deploy({ status: 128, stdout: '', stderr: 'not a git repository' }),
     /not a git/,
   );
+
   // The real config is read with Wrangler's reader, which accepts comments in wrangler.jsonc.
   const checked = [];
   await runWrangler(['deploy', '--strict'], {

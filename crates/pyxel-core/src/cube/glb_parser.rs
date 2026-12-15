@@ -1465,6 +1465,7 @@ mod tests {
                         values[width + 3] = 1.0;
                         values[4 * width + 3] = 1.0;
                     }
+
                     let mut bytes = Vec::new();
                     for value in [0.0_f32, 0.5].iter().chain(values.iter()) {
                         bytes.extend_from_slice(&value.to_le_bytes());
@@ -1486,6 +1487,7 @@ mod tests {
                             "channels": [{"sampler": 0, "target": {"node": 0, "path": target}}]
                         }]
                     });
+
                     let gltf =
                         gltf::Gltf::from_slice(&serde_json::to_vec(&document).unwrap()).unwrap();
                     let buffers = vec![gltf::buffer::Data(bytes)];
@@ -1503,6 +1505,7 @@ mod tests {
                     )
                     .unwrap();
                     import_animations(&mesh, &buffers, &node_parts, &gltf.document, fps).unwrap();
+
                     let mesh = rc_ref!(&mesh);
                     let motion = rc_ref!(&mesh.motions[0]);
                     assert_eq!(motion.length, 0.5 * fps);
@@ -1510,6 +1513,7 @@ mod tests {
                     assert_eq!(sampled.len(), 1);
                     let matrix = sampled[0].1;
                     assert!(matrix.data.iter().flatten().all(|v| v.is_finite()));
+
                     // Midpoint Hermite weights are +1/8 and -1/8, the
                     // authored interval is 1/2 second, and slopes are A and A/2.
                     let expected = f64::from(amplitude) / 32.0;
@@ -1527,6 +1531,7 @@ mod tests {
                     let tolerance = 4e-6 + 64.0 * f64::from(f32::from_bits(1)) / f64::from(fps);
                     assert!((f64::from(actual) - expected).abs() <= expected.abs() * tolerance,
                         "fps={fps} amplitude={amplitude} target={target} actual={actual} expected={expected}");
+
                     for frame in [0.0, motion.length] {
                         let endpoint = motion.sample(frame, false)[0].1;
                         let expected = if target == "scale" { 0.0 } else { 1.0 };
@@ -1588,6 +1593,7 @@ mod tests {
                     "channels": [{"sampler": 0, "target": {"node": 0, "path": target}}]
                 }]
             });
+
             let gltf = gltf::Gltf::from_slice(&serde_json::to_vec(&document).unwrap()).unwrap();
             let buffers = vec![gltf::buffer::Data(bytes)];
             let mesh = Mesh::new();

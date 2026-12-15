@@ -3321,6 +3321,7 @@ mod tests {
                 },
             ),
         ];
+
         for (node, center) in cases {
             let world = Node::world_transform_value(node);
             let expected = *rc_ref!(&Mat4::from_translation(&center));
@@ -3354,6 +3355,7 @@ mod tests {
                             },
                         );
                     }
+
                     for shape in ["pset", "circ", "circb", "sprite"] {
                         let render = |matrix: &Mat4, pos: &Vec3| {
                             let target = Image::new(64, 64);
@@ -3385,6 +3387,7 @@ mod tests {
                             let pixels = rc_ref!(&target).canvas.data.clone();
                             pixels
                         };
+
                         let actual = render(&world, &local);
                         let expected = render(
                             &expected,
