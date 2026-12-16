@@ -6,6 +6,7 @@ const test = require("node:test");
 const { loadNamedFunction } = require("./source-loader");
 
 const WEB_DIR = path.join(__dirname, "..");
+
 const read = (...parts) =>
   fs.readFileSync(path.join(WEB_DIR, ...parts), "utf8");
 
