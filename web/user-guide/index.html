@@ -200,19 +200,30 @@
           <h2 class="section-title">${esc(t("usage_title"))}</h2>
 
           <h3 class="sub-title">${esc(t("usage_command_title"))}</h3>
-          <p class="body">${t("usage_command_body").replaceAll("{0}", chip("pyxel"))}</p>
-          <p class="body mt-2">${esc(t("usage_command_noargs"))}</p>
-          ${code("pyxel", "sh")}
-          ${code(`Pyxel X.Y.Z, a retro game engine for Python
-usage:
-    pyxel run PYTHON_SCRIPT_FILE(.py)
-    pyxel watch WATCH_DIR PYTHON_SCRIPT_FILE(.py)
-    pyxel play PYXEL_APP_FILE(.pyxapp)
-    pyxel edit [PYXEL_RESOURCE_FILE(.pyxres)]
-    pyxel package APP_DIR STARTUP_SCRIPT_FILE(.py)
-    pyxel app2exe PYXEL_APP_FILE(.pyxapp)
-    pyxel app2html PYXEL_APP_FILE(.pyxapp)
-    pyxel copy_examples`)}
+          <p class="body mb-2">${t("usage_command_body").replaceAll("{0}", chip("pyxel"))}</p>
+          ${table(
+            [t("th_command"), t("th_purpose")],
+            [
+              [chip("pyxel run main.py"), esc(t("command_run"))],
+              [chip("pyxel watch . main.py"), esc(t("command_watch"))],
+              [
+                chip("pyxel builder my_resource.pyxres"),
+                t("command_builder").replace("{0}", chip("pyxel edit")),
+              ],
+              [
+                chip("pyxel package my_game my_game/main.py"),
+                esc(t("command_package")),
+              ],
+              [chip("pyxel play my_game.pyxapp"), esc(t("command_play"))],
+              [chip("pyxel app2exe my_game.pyxapp"), esc(t("command_app2exe"))],
+              [
+                chip("pyxel app2html my_game.pyxapp"),
+                esc(t("command_app2html")),
+              ],
+              [chip("pyxel copy_examples"), esc(t("command_copy_examples"))],
+            ],
+          )}
+          <p class="body mt-2">${t("usage_command_noargs").replace("{0}", chip("pyxel"))}</p>
 
           <h3 class="sub-title">${esc(t("usage_examples_title"))}</h3>
           <p class="body">${esc(t("usage_examples_copy"))}</p>
@@ -308,12 +319,18 @@ pyxel.show()`,
         document.getElementById("s-resources").innerHTML = `
           <h2 class="section-title">${esc(t("resources_title"))}</h2>
 
-          <h3 class="sub-title">${esc(t("resources_editor_title"))}</h3>
-          <p class="body">${esc(t("resources_editor_body"))}
-            ${esc(t("resources_editor_save"))}</p>
-          <p class="body mt-2">${t("resources_editor_link").replace(
+          <h3 class="sub-title">Pyxel Builder</h3>
+          <p class="body">${esc(t("resources_builder_body"))}</p>
+          ${code("pyxel builder my_resource.pyxres", "sh")}
+          <p class="body">${esc(t("resources_builder_workflow"))}</p>
+          <p class="body mt-2">${t("resources_builder_save").replace("{0}", chip("load"))}</p>
+          <p class="body mt-2">${t("resources_builder_link").replace(
             "{0}",
-            link("../editor-manual/", t("doc_editor_manual")),
+            link("../builder-manual/", t("doc_builder_manual")),
+          )}</p>
+          <p class="body mt-2">${t("resources_builder_legacy").replace(
+            "{0}",
+            link("../editor-manual/", "Pyxel Editor"),
           )}</p>
 
           <h3 class="sub-title">${esc(t("resources_other_title"))}</h3>
@@ -377,17 +394,19 @@ pyxel.show()`,
             ? "https://github.com/kitao/pyxel/blob/main/docs/faq-ja.md"
             : "https://github.com/kitao/pyxel/blob/main/docs/faq.md";
         const docs = [
-          ["../api-reference/", t("doc_api_reference")],
-          ["../mml-studio/mml-commands.html", t("doc_mml_commands")],
-          ["../editor-manual/", t("doc_editor_manual")],
-          ["../web-usage/", t("doc_web_usage")],
-          [
+          link("../api-reference/", t("doc_api_reference")),
+          link("../mml-studio/mml-commands.html", t("doc_mml_commands")),
+          t("doc_builder_item")
+            .replace("{0}", link("../builder-manual/", t("doc_builder_manual")))
+            .replace("{1}", link("../editor-manual/", t("doc_editor_manual"))),
+          link("../web-usage/", t("doc_web_usage")),
+          link(
             "https://github.com/kitao/pyxel/blob/main/docs/pyxres-format.md",
             t("doc_pyxres_format"),
-          ],
-          [faqUrl, t("doc_faq")],
+          ),
+          link(faqUrl, t("doc_faq")),
         ]
-          .map(([u, n]) => `<li>${link(u, n)}</li>`)
+          .map((item) => `<li>${item}</li>`)
           .join("");
         const tools = [
           ["../showcase/", "Pyxel Showcase"],
@@ -461,6 +480,19 @@ pyxel.show()`,
 
         setDocLang(lang);
         window.hljs?.highlightAll();
+      }
+
+      function table(headers, rows) {
+        let html = `<div class="overflow-x-auto"><table class="w-full border-collapse"><thead><tr>`;
+        for (const th of headers) html += `<th class="th">${esc(th)}</th>`;
+        html += `</tr></thead><tbody>`;
+        for (const row of rows) {
+          html += "<tr>";
+          for (const cell of row)
+            html += `<td class="td text-gray-300">${cell}</td>`;
+          html += "</tr>";
+        }
+        return html + "</tbody></table></div>";
       }
 
       function shortcutTable(items) {

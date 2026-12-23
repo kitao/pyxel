@@ -64,25 +64,20 @@ To add the Pyxel extension, search for "[Pyxel](https://marketplace.visualstudio
 
 ### Pyxel Command
 
-Installing Pyxel adds the `pyxel` command. Follow it with the operation name.
+Installing Pyxel adds the `pyxel` command. Follow `pyxel` with the operation and the file to use.
 
-Run it without arguments to see the list of available commands:
+| Command | What It Does |
+| --- | --- |
+| `pyxel run main.py` | Run a Python program |
+| `pyxel watch . main.py` | Rerun the program automatically when files in the folder change |
+| `pyxel builder my_resource.pyxres` | Create images and sounds with Pyxel Builder (the legacy tool, Pyxel Editor, is `pyxel edit`) |
+| `pyxel package my_game my_game/main.py` | Create a Pyxel application file (.pyxapp) for distribution |
+| `pyxel play my_game.pyxapp` | Run a Pyxel application file |
+| `pyxel app2exe my_game.pyxapp` | Convert to an executable |
+| `pyxel app2html my_game.pyxapp` | Convert to an HTML file that runs in a browser |
+| `pyxel copy_examples` | Copy the bundled examples |
 
-```sh
-pyxel
-```
-```
-Pyxel X.Y.Z, a retro game engine for Python
-usage:
-    pyxel run PYTHON_SCRIPT_FILE(.py)
-    pyxel watch WATCH_DIR PYTHON_SCRIPT_FILE(.py)
-    pyxel play PYXEL_APP_FILE(.pyxapp)
-    pyxel edit [PYXEL_RESOURCE_FILE(.pyxres)]
-    pyxel package APP_DIR STARTUP_SCRIPT_FILE(.py)
-    pyxel app2exe PYXEL_APP_FILE(.pyxapp)
-    pyxel app2html PYXEL_APP_FILE(.pyxapp)
-    pyxel copy_examples
-```
+Run `pyxel` without arguments to see the list of available commands. You can omit the filename extensions (.py, .pyxres, and .pyxapp).
 
 ### Try Examples
 
@@ -205,12 +200,21 @@ Files are saved to the desktop in the desktop version and to the browser's downl
 
 ## Creating Resources
 
-### Pyxel Editor
+### Pyxel Builder
 
-Use Pyxel Editor to create images and sounds for your application.
-The created data is saved as a Pyxel resource file (.pyxres).
+You can create the images, tilemaps, sounds, and music for your application with Pyxel Builder, which is included with Pyxel. Launch it with the following command.
 
-For detailed usage instructions, see the [Pyxel Editor Manual](https://kitao.dev/pyxel/editor-manual/).
+```sh
+pyxel builder my_resource.pyxres
+```
+
+You can place a drawing straight onto a map or fix a sound while listening to the song, moving freely between the screens.
+
+The created data is saved as a Pyxel resource file (.pyxres), which your program can load with the `load` function.
+
+For detailed usage instructions, see the [Pyxel Builder Manual](https://kitao.dev/pyxel/builder-manual/).
+
+(Files made with the legacy tool, [Pyxel Editor](https://kitao.dev/pyxel/editor-manual/), open as is.)
 
 ### Other Creation Methods
 
@@ -270,7 +274,7 @@ If you're confident in your skills, try using the Advanced API to create truly a
 
 - [Pyxel API Reference](https://kitao.dev/pyxel/api-reference/)
 - [Pyxel MML Commands](https://kitao.dev/pyxel/mml-studio/mml-commands.html)
-- [Pyxel Editor Manual](https://kitao.dev/pyxel/editor-manual/)
+- [Pyxel Builder Manual](https://kitao.dev/pyxel/builder-manual/) (legacy tool: [Pyxel Editor Manual](https://kitao.dev/pyxel/editor-manual/))
 - [How to Use Pyxel for Web](https://kitao.dev/pyxel/web-usage/)
 - [Pyxel Resource File Format](https://github.com/kitao/pyxel/blob/main/docs/pyxres-format.md)
 - [FAQ](https://github.com/kitao/pyxel/blob/main/docs/faq.md)

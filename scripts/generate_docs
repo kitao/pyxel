@@ -18,6 +18,8 @@ CUBE_USER_GUIDE_HTML = WEB_DIR / "user-guide" / "cube" / "index.html"
 CUBE_USER_GUIDE_JSON = WEB_DIR / "user-guide" / "cube" / "user-guide.json"
 WEB_USAGE_HTML = WEB_DIR / "web-usage" / "index.html"
 WEB_USAGE_JSON = WEB_DIR / "web-usage" / "web-usage.json"
+BUILDER_MANUAL_HTML = WEB_DIR / "builder-manual" / "index.html"
+BUILDER_MANUAL_JSON = WEB_DIR / "builder-manual" / "builder-manual.json"
 EDITOR_MANUAL_HTML = WEB_DIR / "editor-manual" / "index.html"
 EDITOR_MANUAL_JSON = WEB_DIR / "editor-manual" / "editor-manual.json"
 DOCS_DIR = ROOT_DIR / "docs"
@@ -40,6 +42,7 @@ MARKDOWN_IMAGE_EXCLUDE_URLS = {
 HTML_DOCS = (
     (USER_GUIDE_HTML, USER_GUIDE_JSON, "user-guide", "user-guide"),
     (CUBE_USER_GUIDE_HTML, CUBE_USER_GUIDE_JSON, "user-guide-cube", "user-guide/cube"),
+    (BUILDER_MANUAL_HTML, BUILDER_MANUAL_JSON, "builder-manual", "builder-manual"),
     (EDITOR_MANUAL_HTML, EDITOR_MANUAL_JSON, "editor-manual", "editor-manual"),
     (WEB_USAGE_HTML, WEB_USAGE_JSON, "web-usage", "web-usage"),
 )
@@ -202,9 +205,10 @@ class JsEval:
             label_s, _ = _parse_arg(inner)
             return f"\n#### {self.eval(label_s)}\n"
 
-        # annotatedImg(src, label, annotations) -> overview image
-        if expr.startswith("annotatedImg("):
-            inner = expr[13 : _find_matching(expr, 13, "(", ")") - 1]
+        # annotatedImg(src, label, annotations) / screenshot(src, label) -> block image
+        m = re.match(r"(?:annotatedImg|screenshot)\(", expr)
+        if m:
+            inner = expr[m.end() : _find_matching(expr, m.end(), "(", ")") - 1]
             src_s, rest = _parse_arg(inner)
             label_s, _ = _parse_arg(_skip_comma(rest))
             url = _transform_url(self.eval(src_s), self._web_path)
@@ -251,13 +255,13 @@ class JsEval:
             )
             return "\n".join(rows) + "\n"
 
-        # icon(src) -> inline image
+        # icon(src, label) -> inline image; the label is optional
         if expr.startswith("icon("):
             inner = expr[5 : _find_matching(expr, 5, "(", ")") - 1]
-            src_s, _ = _parse_arg(inner)
-            src = self.eval(src_s)
-            url = _transform_url(src, self._web_path)
-            return f"![]({url})"
+            src_s, rest = _parse_arg(inner)
+            label_s, _ = _parse_arg(_skip_comma(rest))
+            url = _transform_url(self.eval(src_s), self._web_path)
+            return f"![{self.eval(label_s)}]({url})"
 
         # table(headers, rows)
         if expr.startswith("table("):
@@ -403,7 +407,8 @@ class JsEval:
             )
             action = localize(item["action"])
             rows.append(f"| {key} | {action} |")
-        return "\n| Shortcut | Action |\n| --- | --- |\n" + "\n".join(rows) + "\n"
+        heading = localize(self._ui.get("th_operation")) or "Shortcut"
+        return f"\n| {heading} | Action |\n| --- | --- |\n" + "\n".join(rows) + "\n"
 
     def _specs_grid(self, inner):
         items = self._resolve_data_ref(inner)

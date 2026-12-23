@@ -18,6 +18,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 PUBLIC_ROOT_DIRS = (
     ROOT_DIR / "docs" / "images",
     ROOT_DIR / "web" / "api-reference",
+    ROOT_DIR / "web" / "builder-manual",
     ROOT_DIR / "web" / "code-maker",
     ROOT_DIR / "web" / "editor-manual",
     ROOT_DIR / "web" / "launcher",

@@ -1170,7 +1170,7 @@ Create a new Tilemap instance.
 
 ### `Tilemap.from_tmx(filename, layer)` — class *(Advanced)*
 
-Create a Tilemap instance from a TMX file. For TMX file preparation, see [Loading TMX Files](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx).
+Create a Tilemap instance from a TMX file. For TMX file preparation, see [Loading TMX Files](https://kitao.dev/pyxel/builder-manual/#s-import-tmx).
 
 **Parameters:**
 
@@ -1215,7 +1215,7 @@ pyxel.tilemaps[0].set(0, 0, ["0000 0100 a0b0", "0001 0101 a1b1"])
 
 ### `Tilemap.load(x, y, filename, layer)` — function
 
-Load the specified TMX layer at (x, y). Layer numbering starts at 0. For TMX file preparation, see [Loading TMX Files](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx).
+Load the specified TMX layer at (x, y). Layer numbering starts at 0. For TMX file preparation, see [Loading TMX Files](https://kitao.dev/pyxel/builder-manual/#s-import-tmx).
 
 **Parameters:**
 

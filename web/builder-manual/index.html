@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en" class="h-full">
+  <head>
+    <script data-legacy-redirect>
+      if (
+        location.hostname === "kitao.github.io" &&
+        location.pathname.startsWith("/pyxel/web/") &&
+        window.self === window.top
+      ) {
+        location.replace(
+          "https://kitao.dev/pyxel/" +
+            location.pathname.slice("/pyxel/web/".length) +
+            location.search +
+            location.hash,
+        );
+      }
+    </script>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Learn how to create images, tilemaps, sounds, and music with Pyxel Builder."
+    />
+    <meta property="og:title" content="Pyxel Builder Manual" />
+    <meta
+      property="og:description"
+      content="Learn how to create images, tilemaps, sounds, and music with Pyxel Builder."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://kitao.dev/pyxel/builder-manual/" />
+    <meta
+      property="og:image"
+      content="https://kitao.dev/pyxel/assets/images/pyxel_og.png"
+    />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Pyxel logo" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href="https://kitao.dev/pyxel/builder-manual/" />
+    <title>Pyxel Builder Manual</title>
+    <link rel="icon" href="../../wasm/images/pyxel_icon_64x64.ico" />
+    <link rel="stylesheet" href="../styles.css" />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.12.0/build/styles/github-dark.min.css"
+    />
+    <script src="../shared.js"></script>
+    <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.12.0/build/highlight.min.js"></script>
+  </head>
+
+  <body class="page min-h-full">
+    <main class="page-container" id="app">
+      <div
+        id="page-loading"
+        class="flex justify-center items-center py-12 text-gray-400 text-sm"
+      >
+        Loading...
+      </div>
+    </main>
+
+    <script>
+      const MARK_COLOR = "#d4186c";
+
+      let data = null;
+      let lang = "en";
+
+      // Page rendering
+
+      function buildPage() {
+        const app = document.getElementById("app");
+        app.innerHTML = "";
+        app.appendChild(buildPageHeader(updateTexts));
+
+        const wrap = document.createElement("div");
+        wrap.className = "space-y-6";
+        wrap.id = "content";
+        wrap.innerHTML = `
+          <section class="card" id="s-overview"></section>
+          <section class="card" id="s-starting"></section>
+          <section class="card" id="s-first"></section>
+
+          <details class="mt-6" open id="s-image">
+            <summary class="flex items-center gap-3 mb-3 font-medium text-gray-400 text-sm uppercase tracking-wider">
+              <span class="tri" id="s-image-title"></span><span class="flex-1 bg-gray-700 h-px"></span>
+            </summary>
+            <div class="card" id="s-image-body"></div>
+          </details>
+
+          <details class="mt-6" open id="s-tilemap">
+            <summary class="flex items-center gap-3 mb-3 font-medium text-gray-400 text-sm uppercase tracking-wider">
+              <span class="tri" id="s-tilemap-title"></span><span class="flex-1 bg-gray-700 h-px"></span>
+            </summary>
+            <div class="card" id="s-tilemap-body"></div>
+          </details>
+
+          <details class="mt-6" open id="s-sound">
+            <summary class="flex items-center gap-3 mb-3 font-medium text-gray-400 text-sm uppercase tracking-wider">
+              <span class="tri" id="s-sound-title"></span><span class="flex-1 bg-gray-700 h-px"></span>
+            </summary>
+            <div class="card" id="s-sound-body"></div>
+          </details>
+
+          <details class="mt-6" open id="s-music">
+            <summary class="flex items-center gap-3 mb-3 font-medium text-gray-400 text-sm uppercase tracking-wider">
+              <span class="tri" id="s-music-title"></span><span class="flex-1 bg-gray-700 h-px"></span>
+            </summary>
+            <div class="card" id="s-music-body"></div>
+          </details>
+
+          <details class="mt-6" open id="s-import">
+            <summary class="flex items-center gap-3 mb-3 font-medium text-gray-400 text-sm uppercase tracking-wider">
+              <span class="tri" id="s-import-title"></span><span class="flex-1 bg-gray-700 h-px"></span>
+            </summary>
+            <div class="card" id="s-import-body"></div>
+          </details>
+
+          <details class="mt-6" open id="s-common">
+            <summary class="flex items-center gap-3 mb-3 font-medium text-gray-400 text-sm uppercase tracking-wider">
+              <span class="tri" id="s-common-title"></span><span class="flex-1 bg-gray-700 h-px"></span>
+            </summary>
+            <div class="card" id="s-common-body"></div>
+          </details>
+        `;
+        app.appendChild(wrap);
+        updateTexts();
+      }
+
+      function updateTexts() {
+        document.title = t("title");
+        document.getElementById("page-title").textContent = t("title");
+        document.getElementById("page-subtitle").innerHTML = t(
+          "subtitle",
+        ).replace("{0}", link("https://kitao.dev/pyxel/", "Pyxel"));
+
+        let screenCards = "";
+        for (const s of data.overview_screens) {
+          screenCards += `<a href="#s-${s.id}" class="flex items-center gap-3 bg-gray-900/50 rounded-lg px-4 py-3">
+            ${icon(s.icon, s.label)}
+            <span class="text-sm text-gray-200">${esc(t(s.desc))}</span>
+          </a>`;
+        }
+        document.getElementById("s-overview").innerHTML =
+          `<h2 class="section-title">${esc(t("overview_title"))}</h2>
+          <p class="body mb-3">${esc(t("overview_body"))}</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${screenCards}</div>
+          <p class="body mt-3">${esc(t("overview_hint"))}</p>
+          <p class="body mt-2">${esc(t("overview_legacy")).replace("{0}", link("../editor-manual/", "Pyxel Editor"))}</p>`;
+
+        document.getElementById("s-starting").innerHTML =
+          `<h2 class="section-title">${esc(t("starting_title"))}</h2>
+          <p class="body">${esc(t("starting_body"))}</p>
+          ${code("pyxel builder [PYXEL_RESOURCE_FILE]", "sh")}
+          <p class="body">${esc(t("starting_note"))}</p>`;
+
+        document.getElementById("s-first").innerHTML =
+          `<h2 class="section-title">${esc(t("first_title"))}</h2>
+          <p class="body mb-3">${esc(t("first_body"))}</p>
+          <ol class="body list-decimal pl-5 space-y-3">
+            <li>${esc(t("first_new")).replace("{0}", icon("images/btn_open.png", "OPEN"))}</li>
+            <li>${esc(t("first_draw"))}${screenshot("images/step_drawn.png", "IMAGE")}</li>
+            <li>${esc(t("first_use_tile")).replace("{0}", icon("images/edit_use_tile.png", "USE TILE"))}</li>
+            <li>${esc(t("first_place"))}${screenshot("images/step_placed.png", "TILEMAP")}</li>
+            <li>${esc(t("first_save"))
+              .replace("{0}", chip("Ctrl(Cmd)+S"))
+              .replace("{1}", chip("my_resource.pyxres"))}</li>
+            <li>${esc(t("first_run"))}</li>
+          </ol>
+          ${code(
+            `import pyxel
+
+pyxel.init(128, 128)
+pyxel.load("my_resource.pyxres")
+pyxel.bltm(0, 0, 0, 0, 0, 128, 128)
+pyxel.show()`,
+            "python",
+          )}`;
+
+        document.getElementById("s-image-title").textContent = t("image_title");
+        document.getElementById("s-image-body").innerHTML = `
+          <h2 class="section-title">${esc(t("image_title"))}</h2>
+          <p class="body">${esc(t("image_body"))}</p>
+
+          <h3 class="sub-title">${esc(t("layout_title"))}</h3>
+          ${annotatedImg("images/image_screen.png", t("image_title"), data.annotations.image)}
+          ${areaTitle(data.annotations.image[0].label, 0)}
+          <p class="body mb-2">${esc(t("image_bank_body"))}</p>
+          ${shortcutTable(data.image_bank_shortcuts)}
+          ${areaTitle(data.annotations.image[1].label, 1)}
+          <p class="body mb-2">${esc(t("image_tools_body"))}</p>
+          ${iconTable(data.image_tools)}
+          ${areaTitle(data.annotations.image[2].label, 2)}
+          <p class="body mb-2">${esc(t("image_canvas_body"))}</p>
+          ${shortcutTable(data.image_canvas_shortcuts)}
+          ${areaTitle(data.annotations.image[3].label, 3)}
+          <p class="body mb-2">${esc(t("image_palette_body"))}</p>
+          ${shortcutTable(data.image_colors)}
+          ${areaTitle(data.annotations.image[4].label, 4)}
+          <p class="body mb-2">${esc(t("image_overview_body"))}</p>
+          ${areaTitle(data.annotations.image[5].label, 5)}
+          <p class="body mb-2">${esc(t("image_preview_body"))}</p>
+          ${areaTitle(data.annotations.image[6].label, 6)}
+          <p class="body mb-2">${esc(t("image_edit_body"))}</p>
+          ${iconTable(data.image_edit_buttons)}
+
+          <h3 class="sub-title">${esc(t("image_selection_title"))}</h3>
+          <p class="body mb-2">${esc(t("image_selection_body"))}</p>
+          ${shortcutTable(data.image_selection_shortcuts)}`;
+
+        document.getElementById("s-tilemap-title").textContent =
+          t("tilemap_title");
+        document.getElementById("s-tilemap-body").innerHTML = `
+          <h2 class="section-title">${esc(t("tilemap_title"))}</h2>
+          <p class="body">${esc(t("tilemap_body"))}</p>
+
+          <h3 class="sub-title">${esc(t("layout_title"))}</h3>
+          ${annotatedImg("images/tilemap_screen.png", t("tilemap_title"), data.annotations.tilemap)}
+          ${areaTitle(data.annotations.tilemap[0].label, 0)}
+          <p class="body mb-2">${esc(t("tilemap_bank_body"))}</p>
+          ${areaTitle(data.annotations.tilemap[1].label, 1)}
+          <p class="body mb-2">${esc(t("tilemap_tools_body"))}</p>
+          ${areaTitle(data.annotations.tilemap[2].label, 2)}
+          <p class="body mb-2">${esc(t("tilemap_canvas_body"))}</p>
+          ${shortcutTable(data.tilemap_canvas_shortcuts)}
+          ${areaTitle(data.annotations.tilemap[3].label, 3)}
+          <p class="body mb-2">${esc(t("tilemap_overview_body"))}</p>
+          ${areaTitle(data.annotations.tilemap[4].label, 4)}
+          <p class="body mb-2">${esc(t("tilemap_source_body"))}</p>
+          <p class="body mb-2">${esc(t("tilemap_new_tile_body"))}</p>
+          ${shortcutTable(data.tilemap_source_shortcuts)}
+          ${areaTitle(data.annotations.tilemap[5].label, 5)}
+          <p class="body mb-2">${esc(t("tilemap_recent_body"))}</p>
+          ${shortcutTable(data.tilemap_recent_shortcuts)}
+          ${areaTitle(data.annotations.tilemap[6].label, 6)}
+          <p class="body mb-2">${esc(t("tilemap_edit_body"))}</p>
+
+          <h3 class="sub-title">${esc(t("tilemap_flags_title"))}</h3>
+          <p class="body">${esc(t("tilemap_flags_body")).replace("{0}", icon("images/btn_flag.png", "CELL FLAGS"))}</p>
+          ${screenshot("images/tilemap_flags.png", t("tilemap_flags_title"))}
+          ${shortcutTable(data.tilemap_flag_shortcuts)}
+          <p class="body mt-3">${esc(t("tilemap_flags_note"))}</p>`;
+
+        document.getElementById("s-sound-title").textContent = t("sound_title");
+        document.getElementById("s-sound-body").innerHTML = `
+          <h2 class="section-title">${esc(t("sound_title"))}</h2>
+          <p class="body">${esc(t("sound_body"))}</p>
+
+          <h3 class="sub-title">${esc(t("layout_title"))}</h3>
+          ${annotatedImg("images/sound_screen.png", t("sound_title"), data.annotations.sound)}
+          ${areaTitle(data.annotations.sound[0].label, 0)}
+          <p class="body mb-2">${esc(t("sound_settings_body"))}</p>
+          ${areaTitle(data.annotations.sound[1].label, 1)}
+          <p class="body mb-2">${esc(t("sound_playback_body"))}</p>
+          ${iconTable(data.sound_playback_buttons)}
+          ${areaTitle(data.annotations.sound[2].label, 2)}
+          <p class="body mb-2">${esc(t("sound_keyboard_body"))}</p>
+          ${shortcutTable(data.sound_keyboard_shortcuts)}
+          ${areaTitle(data.annotations.sound[3].label, 3)}
+          <p class="body mb-2">${esc(t("sound_roll_body"))}</p>
+          ${shortcutTable(data.sound_roll_shortcuts)}
+          ${areaTitle(data.annotations.sound[4].label, 4)}
+          <p class="body mb-2">${esc(t("sound_properties_body"))}</p>
+          ${shortcutTable(data.sound_property_shortcuts)}
+          ${areaTitle(data.annotations.sound[5].label, 5)}
+          <p class="body mb-2">${esc(t("sound_entry_body"))}</p>
+          ${shortcutTable(data.sound_entry_shortcuts)}
+          ${areaTitle(data.annotations.sound[6].label, 6)}
+          <p class="body mb-2">${esc(t("sound_list_body"))}</p>
+
+          <h3 class="sub-title">${esc(t("sound_editing_title"))}</h3>
+          <p class="body mb-2">${esc(t("sound_editing_body"))}</p>
+          <p class="body">${esc(t("sound_entry_mode_body"))}</p>`;
+
+        document.getElementById("s-music-title").textContent = t("music_title");
+        document.getElementById("s-music-body").innerHTML = `
+          <h2 class="section-title">${esc(t("music_title"))}</h2>
+          <p class="body">${esc(t("music_body"))}</p>
+
+          <h3 class="sub-title">${esc(t("layout_title"))}</h3>
+          ${annotatedImg("images/music_screen.png", t("music_title"), data.annotations.music)}
+          ${areaTitle(data.annotations.music[0].label, 0)}
+          <p class="body mb-2">${esc(t("music_settings_body"))}</p>
+          ${areaTitle(data.annotations.music[1].label, 1)}
+          <p class="body mb-2">${esc(t("music_playback_body"))}</p>
+          ${areaTitle(data.annotations.music[2].label, 2)}
+          <p class="body mb-2">${esc(t("music_channels_body"))}</p>
+          ${shortcutTable(data.music_channel_shortcuts)}
+          ${areaTitle(data.annotations.music[3].label, 3)}
+          <p class="body mb-2">${esc(t("music_clips_body"))}</p>
+          ${iconTable(data.music_clip_buttons)}
+          ${areaTitle(data.annotations.music[4].label, 4)}
+          <p class="body mb-2">${esc(t("music_list_body"))}</p>
+
+          <h3 class="sub-title">${esc(t("music_copy_title"))}</h3>
+          <p class="body">${esc(t("music_copy_body")).replace("{0}", icon("images/music_edit_copy.png", "EDIT COPY"))}</p>
+
+          <h3 class="sub-title">${esc(t("music_offset_title"))}</h3>
+          <p class="body">${esc(t("music_offset_body"))}</p>
+
+          <h3 class="sub-title">${esc(t("music_arrange_title"))}</h3>
+          <p class="body">${esc(t("music_arrange_body")).replace("{0}", icon("images/music_arrange_button.png", "ARRANGE"))}</p>
+          ${screenshot("images/music_arrange.png", t("music_arrange_title"))}`;
+
+        document.getElementById("s-import-title").textContent =
+          t("import_title");
+        document.getElementById("s-import-body").innerHTML = `
+          <h2 class="section-title">${esc(t("import_title"))}</h2>
+          <p class="body">${esc(t("import_body")).replace("{0}", icon("images/btn_open.png", "OPEN"))}</p>
+
+          <h3 class="sub-title">${esc(t("import_image_title"))}</h3>
+          <p class="body">${esc(t("import_image_body"))}</p>
+          ${screenshot("images/import_image.png", t("import_image_title"))}
+          ${shortcutTable(data.import_image_options)}
+
+          <h3 class="sub-title" id="s-import-tmx">${esc(t("import_tmx_title"))}</h3>
+          <p class="body">${esc(t("import_tmx_body")).replace("{0}", link("https://www.mapeditor.org/", "Tiled"))}</p>
+
+          <h3 class="sub-title">${esc(t("import_resource_title"))}</h3>
+          <p class="body">${esc(t("import_resource_body"))}</p>
+          ${screenshot("images/import_resource.png", t("import_resource_title"))}
+          <p class="body">${esc(t("import_resource_note"))}</p>
+          <p class="body mt-2">${esc(t("import_open_note"))}</p>`;
+
+        document.getElementById("s-common-title").textContent =
+          t("common_title");
+        document.getElementById("s-common-body").innerHTML = `
+          <h2 class="section-title">${esc(t("common_title"))}</h2>
+          <p class="body mb-2">${esc(t("common_body"))}</p>
+          ${shortcutTable(data.common_shortcuts)}
+          <p class="body mt-3">${esc(t("common_unsaved_body"))}</p>
+          <p class="body mt-2">${esc(t("common_history_body"))}</p>
+
+          <h3 class="sub-title">${esc(t("common_palette_title"))}</h3>
+          <p class="body">${esc(t("common_palette_body")).replace("{0}", chip(".pyxpal"))}</p>
+
+          <h3 class="sub-title">${esc(t("common_usage_title"))}</h3>
+          <p class="body">${esc(t("common_usage_body")).replace("{0}", chip("pyxel.load"))}</p>
+          ${code(
+            `pyxel.load("my_resource.pyxres")
+
+pyxel.blt(0, 0, 0, 8, 0, 8, 8)       # IMAGE 0
+pyxel.bltm(0, 0, 0, 0, 0, 128, 128)  # TILEMAP 0
+pyxel.play(0, 0)                     # SOUND 0
+pyxel.playm(0, loop=True)            # MUSIC 0`,
+            "python",
+          )}`;
+
+        setDocLang(lang);
+        window.hljs?.highlightAll();
+      }
+
+      // HTML helpers
+
+      function icon(src, label = "") {
+        return `<img src="${src}" alt="${esc(label)}" class="pix inline-block align-middle max-w-none h-[26px]">`;
+      }
+
+      function screenshot(src, label) {
+        return `<img src="${src}" alt="${esc(label)}" class="pix w-full rounded-lg border border-gray-700 my-3">`;
+      }
+
+      function shortcutTable(items) {
+        let html = `<div class="overflow-x-auto"><table class="w-full border-collapse">
+          <thead><tr><th class="th">${esc(t("th_operation"))}</th><th class="th">${esc(t("th_action"))}</th></tr></thead><tbody>`;
+        for (const i of items)
+          html += `<tr><td class="td"><span class="key">${esc(t(i.key))}</span></td><td class="td text-gray-300">${esc(t(i.action))}</td></tr>`;
+        return html + "</tbody></table></div>";
+      }
+
+      function iconTable(rows) {
+        let html = `<div class="overflow-x-auto"><table class="w-full border-collapse">
+          <thead><tr><th class="th"></th><th class="th">${esc(t("th_operation"))}</th><th class="th">${esc(t("th_action"))}</th></tr></thead><tbody>`;
+        for (const r of rows)
+          html += `<tr><td class="td">${r.icon ? icon(r.icon) : ""}</td>
+                <td class="td"><span class="key">${esc(r.key || "—")}</span></td>
+                <td class="td text-gray-300">${esc(t(r.desc))}</td></tr>`;
+        return html + "</tbody></table></div>";
+      }
+
+      function areaTitle(label, annotationIndex) {
+        return `<h4 class="area-title flex items-center gap-2 border-gray-600 text-gray-200"><span class="inline-flex justify-center items-center rounded size-[22px] font-bold text-white text-xs" style="background:${MARK_COLOR}">${annotationIndex + 1}</span>${esc(t(label))}</h4>`;
+      }
+
+      function annotatedImg(src, label, annotations) {
+        let svg = "";
+        annotations.forEach((a, i) => {
+          const { x, y } = a.mark;
+          svg += `<rect x="${a.x}" y="${a.y}" width="${a.w}" height="${a.h}" fill="none" stroke="${MARK_COLOR}" stroke-width="1.5" rx="2"/>
+            <rect x="${x - 7}" y="${y - 7}" width="14" height="14" rx="3" fill="${MARK_COLOR}"/>
+            <text x="${x}" y="${y + 0.5}" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="10" font-weight="700">${i + 1}</text>`;
+        });
+        return `<div class="relative my-3"><img src="${src}" alt="${esc(label)}" class="w-full rounded-lg border border-gray-700 block pix"><svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 480 360">${svg}</svg></div>`;
+      }
+
+      initPage("builder-manual.json", buildPage);
+    </script>
+  </body>
+</html>

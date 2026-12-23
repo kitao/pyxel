@@ -104,9 +104,9 @@ There are four methods: Pyxel Code Maker, Pyxel Web Launcher, app2html, and HTML
 </details>
 
 <details>
-<summary>Can I change the palette colors in Pyxel Editor?</summary>
+<summary>Can I change the palette colors in Pyxel Builder?</summary>
 
-If you place a file with the same name but the .pyxpal extension in the same directory as the Pyxel resource file (.pyxres), Pyxel Editor will display the palette using those colors. Palette files can be created with the `save_pal` function, or manually as a text file with one RRGGBB hex color per line.
+If you place a file with the same name but the .pyxpal extension in the same directory as the Pyxel resource file (.pyxres), Pyxel Builder will display the palette using those colors (as does the legacy tool, Pyxel Editor). Palette files can be created with the `save_pal` function, or manually as a text file with one RRGGBB hex color per line.
 
 </details>
 

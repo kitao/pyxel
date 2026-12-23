@@ -104,9 +104,9 @@ Pyxel Code Maker、Pyxel Web Launcher、app2html、HTML カスタム要素の 4 
 </details>
 
 <details>
-<summary>Pyxel Editor でパレットの色を変更できますか？</summary>
+<summary>Pyxel Builder でパレットの色を変更できますか？</summary>
 
-Pyxel リソースファイル (.pyxres) と同じディレクトリに、拡張子を .pyxpal に変えた同名のファイルを配置すると、Pyxel Editor のパレット表示色が変更されます。パレットファイルは `save_pal` 関数で作成できるほか、1 行に 1 色の RRGGBB 形式の 16 進数カラーコードを記述したテキストファイルとして手動で作成することもできます。
+Pyxel リソースファイル (.pyxres) と同じディレクトリに、拡張子を .pyxpal に変えた同名のファイルを配置すると、Pyxel Builder のパレット表示色が変更されます（旧ツールの Pyxel Editor も同じです）。パレットファイルは `save_pal` 関数で作成できるほか、1 行に 1 色の RRGGBB 形式の 16 進数カラーコードを記述したテキストファイルとして手動で作成することもできます。
 
 </details>
 

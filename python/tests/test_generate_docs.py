@@ -66,6 +66,25 @@ def test_mapped_labels_preserve_separator():
     assert evaluator.eval('["A", "B"].map(k => `${k}`).join(", ")') == "A, B"
 
 
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ('icon("images/a.png")', "![]({url})"),
+        ('icon("images/a.png", "OPEN")', "![OPEN]({url})"),
+        ('screenshot("images/a.png", t("name"))', "\n![Screen]({url})\n"),
+        (
+            'annotatedImg("images/a.png", t("name"), data.annotations.a)',
+            "\n![Screen]({url})\n",
+        ),
+    ],
+)
+def test_images_keep_their_labels(expression, expected):
+    generate_docs = _load_generate_docs()
+    evaluator = generate_docs.JsEval({"name": {"en": "Screen"}}, {}, "builder-manual")
+    url = "https://kitao.dev/pyxel/builder-manual/images/a.png"
+    assert evaluator.eval(expression) == expected.format(url=url)
+
+
 def test_keyboard_diagram_renders_rest_as_text():
     generate_docs = _load_generate_docs()
     data = json.loads(generate_docs.EDITOR_MANUAL_JSON.read_text(encoding="utf-8"))

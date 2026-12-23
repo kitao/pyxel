@@ -1,0 +1,375 @@
+#!/usr/bin/env python3
+
+import argparse
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+from _image_capture import run_worker
+from PIL import Image
+
+_DESCRIPTION = """Recreate the Pyxel Builder manual images from the bundled samples.
+
+Run without arguments to regenerate the images in web/builder-manual/images.
+Use --output-dir to review candidates without changing the manual.
+"""
+
+ROOT = Path(__file__).resolve().parents[1]
+RESOURCE = ROOT / "python" / "pyxel" / "examples" / "assets" / "sample.pyxres"
+MANUAL_IMAGES = ROOT / "web" / "builder-manual" / "images"
+SCALE = 2
+# Long enough for notices and button animations to finish.
+SETTLE_FRAMES = 200
+HEART = (
+    "........",
+    ".##..##.",
+    "########",
+    "########",
+    ".######.",
+    "..####..",
+    "...##...",
+    "........",
+)
+HEART_COLOR = 10
+
+
+class Session:
+    def __init__(self, output_dir):
+        import pyxel
+        from pyxel.builder.app import App
+        from pyxel.builder.ui import raw_event
+
+        original_init = pyxel.init
+        pyxel.init = lambda *args, **kwargs: original_init(
+            *args, **{**kwargs, "headless": True, "fps": 1_000_000}
+        )
+        self.pyxel = pyxel
+        self.raw_event = raw_event
+        self.output_dir = output_dir
+        self.app = App()
+        self.wait(2)
+
+    # Input
+
+    def tick(self, *events):
+        self.app.update(list(events))
+        self.app.draw()
+
+    def wait(self, frames):
+        for _ in range(frames):
+            self.tick()
+
+    def pointer(self, kind, x, y, button=None):
+        values = {} if button is None else {"button": button}
+        self.tick(
+            self.raw_event(
+                f"pointer_{kind}",
+                x,
+                y,
+                device="mouse",
+                pointer_id=("mouse",),
+                **values,
+            )
+        )
+
+    def move(self, widget, x=None, y=None):
+        self.pointer("move", *self.position(widget, x, y))
+
+    def click(self, widget, x=None, y=None):
+        x, y = self.position(widget, x, y)
+        self.pointer("down", x, y, self.pyxel.MOUSE_BUTTON_LEFT)
+        self.pointer("up", x, y, self.pyxel.MOUSE_BUTTON_LEFT)
+        self.tick()
+
+    def press(self, name, **modifiers):
+        key = getattr(self.pyxel, f"KEY_{name}")
+        self.tick(self.raw_event("key_down", key=key, **modifiers))
+        self.tick(self.raw_event("key_up", key=key, **modifiers))
+
+    def drop(self, path):
+        self.tick(self.raw_event("file_drop", 100, 100, data=(str(path),)))
+        self.wait(5)
+
+    def settle(self, frames=SETTLE_FRAMES):
+        self.wait(frames)
+        self.tick(self.raw_event("mouse_leave"))
+        self.wait(3)
+
+    def start_project(self):
+        # Skip the confirmation for unsaved changes and cell flags.
+        self.app._replace_project(None)
+        self.wait(3)
+
+    # Widget lookup
+
+    def position(self, widget, x=None, y=None):
+        left, top = widget.screen_origin
+        return (
+            left + (widget.width // 2 if x is None else x),
+            top + (widget.height // 2 if y is None else y),
+        )
+
+    def descendants(self, widget):
+        yield widget
+        for child in widget._children:
+            yield from self.descendants(child)
+
+    @property
+    def dialog(self):
+        return self.app._state().modal
+
+    # Output
+
+    def save_screen(self, name):
+        self.app.draw()
+        self.save(name, 0, 0, self.pyxel.width, self.pyxel.height)
+
+    def save_widget(self, name, widget, margin=0):
+        self.app.draw()
+        x, y = widget.screen_origin
+        self.save(
+            name,
+            x - margin,
+            y - margin,
+            widget.width + 2 * margin,
+            widget.height + 2 * margin,
+        )
+
+    def save(self, name, x, y, width, height):
+        image = self.pyxel.Image(width, height)
+        image.blt(0, 0, self.pyxel.screen, x, y, width, height)
+        image.save(str(self.output_dir / f"{name}.png"), SCALE)
+
+
+# Image generation
+
+
+def generate(output_dir):
+    session = Session(output_dir)
+    capture_top_bar(session)
+    capture_image(session)
+    capture_tilemap(session)
+    capture_sound(session)
+    capture_music(session)
+    with tempfile.TemporaryDirectory() as temp_dir:
+        capture_import(session, Path(temp_dir))
+    capture_first_project(session)
+
+
+def capture_top_bar(session):
+    bar = session.app.top_bar
+    tabs = {tab.tab_name: tab for tab in bar.tabs.tabs}
+    # Capture each tab while another screen is open to show its normal state.
+    for current, names in (
+        ("sound", ("image", "tilemap")),
+        ("image", ("sound", "music")),
+    ):
+        session.app.switch(current)
+        session.settle()
+        for name in names:
+            session.save_widget(f"tab_{name}", tabs[name])
+    session.save_widget("btn_open", bar.open)
+
+
+def capture_image(session):
+    screen = session.app.screens["image"]
+    tools = next(
+        widget
+        for widget in session.descendants(screen.panel)
+        if type(widget).__name__ == "DrawingTools"
+    )
+    left, top = tools.screen_origin
+    for index, (name, *_) in enumerate(tools.tools):
+        # The selected tool is drawn inverted.
+        screen.view.tool = "pencil" if name == "hand" else "hand"
+        session.wait(2)
+        x, y, width, height = tools.cell_rect(index)
+        # Include the border shared with the next tool.
+        session.save(f"tool_{name}", left + x, top + y, width, height + 1)
+
+    screen.view.selection = (8, 8, 8, 8)
+    screen.view.reveal_units(8, 8, 8, 8)
+    session.press("C", control=True)
+    session.settle()
+    session.save_screen("image_screen")
+    for name, button in screen.actions.items():
+        session.save_widget(f"edit_{name}", button)
+    session.save_widget("edit_use_tile", screen.use_tile)
+
+
+def capture_tilemap(session):
+    session.app.switch("tilemap")
+    screen = session.app.screens["tilemap"]
+    screen.view.selection = (2, 2, 4, 3)
+    session.press("C", control=True)
+    session.press("ESCAPE")
+    screen.view.tool = "pencil"
+    session.settle()
+    session.save_screen("tilemap_screen")
+    session.save_widget("btn_flag", screen.flag_button)
+
+    session.click(screen.flag_button)
+    unit = screen.view.unit
+    for x in range(3, 9):
+        session.click(screen.view, x * unit + 3, 5 * unit + 3)
+    session.settle()
+    session.save_screen("tilemap_flags")
+    session.click(screen.flag_button)
+
+
+def capture_sound(session):
+    session.app.switch("sound")
+    screen = session.app.screens["sound"]
+    screen.index.value = 0
+    session.wait(2)
+    screen.roll.selection = (0, 1)
+    session.press("C", control=True)
+    session.press("ESCAPE")
+    screen.roll.caret = 0
+    session.settle()
+    session.save_screen("sound_screen")
+
+    buttons = [
+        widget
+        for widget in session.descendants(screen.transport)
+        if widget is not screen.transport and widget.shown and widget.width == 15
+    ]
+    play, play_from_cursor, stop, loop = buttons
+    session.save_widget("play_play", play)
+    session.save_widget("play_cursor", play_from_cursor)
+    session.save_widget("play_loop", loop)
+    session.press("SPACE")
+    session.wait(4)
+    session.save_widget("play_stop", stop)
+    session.press("SPACE")
+
+
+def capture_music(session):
+    session.app.switch("music")
+    screen = session.app.screens["music"]
+    session.wait(5)
+    screen.lanes_view.scroll_to(0, 0)
+    session.wait(2)
+    session.click(screen.lanes[0], 6, 8)
+    assert screen.lanes[0].selection == (0, 0)
+    session.press("C", control=True)
+    session.settle()
+    session.save_screen("music_screen")
+    for name, button in (
+        ("copy", screen.selection_actions[0]),
+        ("cut", screen.selection_actions[1]),
+        ("paste", screen.paste),
+        ("delete", screen.trash),
+        ("repeat", screen.repeat),
+        ("insert", screen.before),
+        ("edit_copy", screen.create),
+        ("sound", screen.source),
+        ("arrange_button", screen.arrange_button),
+    ):
+        session.save_widget(f"music_{name}", button)
+
+    session.click(screen.arrange_button)
+    session.settle(5)
+    session.save_widget("music_arrange", session.dialog.panel, margin=6)
+    session.press("ESCAPE")
+
+
+def capture_import(session, work_dir):
+    sprite = work_dir / "hero.png"
+    sprite_image(session.pyxel).save(sprite)
+    session.start_project()
+    session.app.switch("image")
+    session.drop(sprite)
+    dialog = session.dialog
+    if not dialog.snap.value:
+        session.click(dialog.snap)
+    session.press("RIGHT")
+    session.press("DOWN")
+    session.settle(5)
+    session.save_widget("import_image", dialog.panel, margin=6)
+    session.press("ESCAPE")
+    session.wait(3)
+
+    resource = work_dir / "my_assets.pyxres"
+    shutil.copyfile(RESOURCE, resource)
+    session.drop(resource)
+    assert session.app.current == "import"
+    session.settle(5)
+    session.save_widget(
+        "import_resource", session.app.screens["import"].panel, margin=6
+    )
+
+
+# A sprite with a transparent background, as an imported image often is.
+def sprite_image(pyxel):
+    source = pyxel.images[0]
+    sprite = Image.new("RGBA", (32, 16))
+    for y in range(sprite.height):
+        for x in range(sprite.width):
+            color = source.pget(x, y + 8)
+            if color:
+                rgb = pyxel.colors[color]
+                sprite.putpixel((x, y), (*rgb.to_bytes(3, "big"), 0xFF))
+    return sprite
+
+
+def capture_first_project(session):
+    app = session.app
+    session.start_project()
+    app.switch("image")
+    screen = app.screens["image"]
+    x, y, width, height = screen.palette.grid.cell_rect(HEART_COLOR)
+    session.click(screen.palette.grid, x + width // 2, y + height // 2)
+    unit = screen.view.unit
+    for y, row in enumerate(HEART):
+        for x, cell in enumerate(row):
+            if cell == "#":
+                session.click(
+                    screen.view, (8 + x) * unit + unit // 2, y * unit + unit // 2
+                )
+    session.wait(SETTLE_FRAMES)
+    session.move(screen.use_tile)
+    session.wait(2)
+    session.save_screen("step_drawn")
+
+    session.click(screen.use_tile)
+    session.wait(3)
+    assert app.current == "tilemap"
+    view = app.screens["tilemap"].view
+    unit = view.unit
+    for x, y in ((1, 1), (3, 2), (5, 1), (7, 2)):
+        session.click(view, x * unit + unit // 2, y * unit + unit // 2)
+    session.move(view, 9 * unit + unit // 2, unit + unit // 2)
+    session.wait(SETTLE_FRAMES)
+    session.save_screen("step_placed")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=_DESCRIPTION)
+    parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.worker:
+        generate(args.output_dir)
+        return
+
+    output_dir = (args.output_dir or MANUAL_IMAGES).resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output_dir) as temp_dir:
+        run_worker(
+            [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                "--worker",
+                "--output-dir",
+                temp_dir,
+            ]
+        )
+        for image in sorted(Path(temp_dir).iterdir()):
+            image.replace(output_dir / image.name)
+            print(f"Generated {image.name}")
+
+
+if __name__ == "__main__":
+    main()

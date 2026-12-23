@@ -19,6 +19,7 @@ from urllib.request import urlopen
 ROOT_DIR = Path(__file__).resolve().parent.parent
 PAGE_DIRS = (
     "api-reference",
+    "builder-manual",
     "code-maker",
     "editor-manual",
     "launcher",

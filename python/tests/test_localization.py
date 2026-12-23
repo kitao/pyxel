@@ -11,6 +11,7 @@ def test_localized_text_entries_are_complete_and_keep_placeholders():
     source_paths = (
         "web/api-reference/api-reference.json",
         "web/api-reference/cube/api-reference.json",
+        "web/builder-manual/builder-manual.json",
         "web/code-maker/manual.json",
         "web/editor-manual/editor-manual.json",
         "web/launcher/launcher.json",

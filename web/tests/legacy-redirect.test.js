@@ -10,6 +10,7 @@ const pages = [
   "index.html",
   "api-reference/index.html",
   "api-reference/cube/index.html",
+  "builder-manual/index.html",
   "code-maker/index.html",
   "code-maker/manual.html",
   "editor-manual/index.html",

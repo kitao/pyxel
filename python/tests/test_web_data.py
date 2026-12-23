@@ -33,6 +33,21 @@ def test_showcase_entries_point_to_existing_files():
     assert missing == []
 
 
+def test_builder_manual_images_match_references():
+    manual = ROOT_DIR / "web/builder-manual"
+    sources = [
+        (manual / name).read_text(encoding="utf-8")
+        for name in ("index.html", "builder-manual.json")
+    ]
+    referenced = {
+        image
+        for source in sources
+        for image in re.findall(r'(?<=")images/[\w.-]+\.png(?=")', source)
+    }
+
+    assert referenced == {f"images/{path.name}" for path in manual.glob("images/*")}
+
+
 def test_editor_manual_images_exist():
     page = (ROOT_DIR / "web/editor-manual/index.html").read_text(encoding="utf-8")
     data = json.loads(

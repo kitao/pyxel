@@ -6,6 +6,7 @@ const test = require("node:test");
 const web = path.join(__dirname, "..");
 const directories = [
   "api-reference",
+  "builder-manual",
   "code-maker",
   "editor-manual",
   "launcher",

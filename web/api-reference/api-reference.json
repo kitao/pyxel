@@ -8381,18 +8381,18 @@
           "type": "class",
           "signature": "Tilemap.from_tmx(filename, layer)",
           "description": {
-            "en": "Create a Tilemap instance from a TMX file. For TMX file preparation, see [Loading TMX Files](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx).",
-            "cn": "从 TMX 文件创建 Tilemap 实例。有关 TMX 文件的准备方法，请参阅 [加载 TMX 文件](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx)。",
-            "de": "Erstellt eine Tilemap-Instanz aus einer TMX-Datei. Zur Vorbereitung der TMX-Datei lesen Sie [TMX-Datei laden](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx).",
-            "es": "Crea una instancia de Tilemap a partir de un archivo TMX. Para preparar el archivo TMX, consulte [Carga de archivos TMX](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx).",
-            "fr": "Crée une instance Tilemap à partir d'un fichier TMX. Pour préparer le fichier TMX, consultez [Chargement de fichiers TMX](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx).",
-            "it": "Crea un'istanza Tilemap da un file TMX. Per preparare il file TMX, consultare [Caricamento di file TMX](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx).",
-            "ja": "TMX ファイルから Tilemap インスタンスを作成する。 TMX ファイルの準備は [TMX ファイルの読み込み](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx) を参照。",
-            "ko": "TMX 파일에서 Tilemap 인스턴스를 생성합니다. TMX 파일 준비 방법은 [TMX 파일 불러오기](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx)를 참조하세요.",
-            "pt": "Cria uma instância Tilemap a partir de um arquivo TMX. Para preparar o arquivo TMX, consulte [Carregamento de arquivo TMX](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx).",
-            "ru": "Создаёт экземпляр Tilemap из файла TMX. О подготовке TMX-файла см. [Загрузка файлов TMX](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx).",
-            "tr": "Bir TMX dosyasından Tilemap örneği oluşturur. TMX dosyasını hazırlamak için [TMX dosyası yükleme](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx) bölümüne bakın.",
-            "uk": "Створює екземпляр Tilemap із файлу TMX. Про підготовку TMX-файлу див. [Завантаження файлів TMX](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx)."
+            "en": "Create a Tilemap instance from a TMX file. For TMX file preparation, see [Loading TMX Files](https://kitao.dev/pyxel/builder-manual/#s-import-tmx).",
+            "cn": "从 TMX 文件创建 Tilemap 实例。有关 TMX 文件的准备方法，请参阅 [加载 TMX 文件](https://kitao.dev/pyxel/builder-manual/#s-import-tmx)。",
+            "de": "Erstellt eine Tilemap-Instanz aus einer TMX-Datei. Zur Vorbereitung der TMX-Datei lesen Sie [TMX-Datei laden](https://kitao.dev/pyxel/builder-manual/#s-import-tmx).",
+            "es": "Crea una instancia de Tilemap a partir de un archivo TMX. Para preparar el archivo TMX, consulte [Carga de archivos TMX](https://kitao.dev/pyxel/builder-manual/#s-import-tmx).",
+            "fr": "Crée une instance Tilemap à partir d'un fichier TMX. Pour préparer le fichier TMX, consultez [Chargement de fichiers TMX](https://kitao.dev/pyxel/builder-manual/#s-import-tmx).",
+            "it": "Crea un'istanza Tilemap da un file TMX. Per preparare il file TMX, consultare [Caricamento di file TMX](https://kitao.dev/pyxel/builder-manual/#s-import-tmx).",
+            "ja": "TMX ファイルから Tilemap インスタンスを作成する。 TMX ファイルの準備は [TMX ファイルの読み込み](https://kitao.dev/pyxel/builder-manual/#s-import-tmx) を参照。",
+            "ko": "TMX 파일에서 Tilemap 인스턴스를 생성합니다. TMX 파일 준비 방법은 [TMX 파일 불러오기](https://kitao.dev/pyxel/builder-manual/#s-import-tmx)를 참조하세요.",
+            "pt": "Cria uma instância Tilemap a partir de um arquivo TMX. Para preparar o arquivo TMX, consulte [Carregamento de arquivo TMX](https://kitao.dev/pyxel/builder-manual/#s-import-tmx).",
+            "ru": "Создаёт экземпляр Tilemap из файла TMX. О подготовке TMX-файла см. [Загрузка файлов TMX](https://kitao.dev/pyxel/builder-manual/#s-import-tmx).",
+            "tr": "Bir TMX dosyasından Tilemap örneği oluşturur. TMX dosyasını hazırlamak için [TMX dosyası yükleme](https://kitao.dev/pyxel/builder-manual/#s-import-tmx) bölümüne bakın.",
+            "uk": "Створює екземпляр Tilemap із файлу TMX. Про підготовку TMX-файлу див. [Завантаження файлів TMX](https://kitao.dev/pyxel/builder-manual/#s-import-tmx)."
           },
           "params": [
             {
@@ -8587,18 +8587,18 @@
           "type": "function",
           "signature": "Tilemap.load(x, y, filename, layer)",
           "description": {
-            "en": "Load the specified TMX layer at (x, y). Layer numbering starts at 0. For TMX file preparation, see [Loading TMX Files](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx).",
-            "cn": "在 (x, y) 处加载指定的 TMX 图层。图层编号从 0 开始。有关 TMX 文件的准备方法，请参阅 [加载 TMX 文件](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx)。",
-            "de": "Lädt die angegebene TMX-Ebene bei (x, y). Die Ebenennummerierung beginnt bei 0. Zur Vorbereitung der TMX-Datei lesen Sie [TMX-Datei laden](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx).",
-            "es": "Carga la capa TMX especificada en (x, y). La numeración de las capas comienza en 0. Para preparar el archivo TMX, consulte [Carga de archivos TMX](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx).",
-            "fr": "Charge le calque TMX indiqué en (x, y). La numérotation des calques commence à 0. Pour préparer le fichier TMX, consultez [Chargement de fichiers TMX](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx).",
-            "it": "Carica il livello TMX specificato in (x, y). La numerazione dei livelli parte da 0. Per preparare il file TMX, consultare [Caricamento di file TMX](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx).",
-            "ja": "指定した TMX レイヤーを (x, y) に読み込む。レイヤー番号は 0 から始まる。 TMX ファイルの準備は [TMX ファイルの読み込み](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx) を参照。",
-            "ko": "지정한 TMX 레이어를 (x, y)에 로드합니다. 레이어 번호는 0부터 시작합니다. TMX 파일 준비 방법은 [TMX 파일 불러오기](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx)를 참조하세요.",
-            "pt": "Carrega a camada TMX especificada em (x, y). A numeração das camadas começa em 0. Para preparar o arquivo TMX, consulte [Carregamento de arquivo TMX](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx).",
-            "ru": "Загружает указанный слой TMX в точку (x, y). Нумерация слоёв начинается с 0. О подготовке TMX-файла см. [Загрузка файлов TMX](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx).",
-            "tr": "Belirtilen TMX katmanını (x, y) konumuna yükler. Katman numaraları 0'dan başlar. TMX dosyasını hazırlamak için [TMX dosyası yükleme](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx) bölümüne bakın.",
-            "uk": "Завантажує вказаний шар TMX у точку (x, y). Нумерація шарів починається з 0. Про підготовку TMX-файлу див. [Завантаження файлів TMX](https://kitao.dev/pyxel/editor-manual/#s-tilemap-tmx)."
+            "en": "Load the specified TMX layer at (x, y). Layer numbering starts at 0. For TMX file preparation, see [Loading TMX Files](https://kitao.dev/pyxel/builder-manual/#s-import-tmx).",
+            "cn": "在 (x, y) 处加载指定的 TMX 图层。图层编号从 0 开始。有关 TMX 文件的准备方法，请参阅 [加载 TMX 文件](https://kitao.dev/pyxel/builder-manual/#s-import-tmx)。",
+            "de": "Lädt die angegebene TMX-Ebene bei (x, y). Die Ebenennummerierung beginnt bei 0. Zur Vorbereitung der TMX-Datei lesen Sie [TMX-Datei laden](https://kitao.dev/pyxel/builder-manual/#s-import-tmx).",
+            "es": "Carga la capa TMX especificada en (x, y). La numeración de las capas comienza en 0. Para preparar el archivo TMX, consulte [Carga de archivos TMX](https://kitao.dev/pyxel/builder-manual/#s-import-tmx).",
+            "fr": "Charge le calque TMX indiqué en (x, y). La numérotation des calques commence à 0. Pour préparer le fichier TMX, consultez [Chargement de fichiers TMX](https://kitao.dev/pyxel/builder-manual/#s-import-tmx).",
+            "it": "Carica il livello TMX specificato in (x, y). La numerazione dei livelli parte da 0. Per preparare il file TMX, consultare [Caricamento di file TMX](https://kitao.dev/pyxel/builder-manual/#s-import-tmx).",
+            "ja": "指定した TMX レイヤーを (x, y) に読み込む。レイヤー番号は 0 から始まる。 TMX ファイルの準備は [TMX ファイルの読み込み](https://kitao.dev/pyxel/builder-manual/#s-import-tmx) を参照。",
+            "ko": "지정한 TMX 레이어를 (x, y)에 로드합니다. 레이어 번호는 0부터 시작합니다. TMX 파일 준비 방법은 [TMX 파일 불러오기](https://kitao.dev/pyxel/builder-manual/#s-import-tmx)를 참조하세요.",
+            "pt": "Carrega a camada TMX especificada em (x, y). A numeração das camadas começa em 0. Para preparar o arquivo TMX, consulte [Carregamento de arquivo TMX](https://kitao.dev/pyxel/builder-manual/#s-import-tmx).",
+            "ru": "Загружает указанный слой TMX в точку (x, y). Нумерация слоёв начинается с 0. О подготовке TMX-файла см. [Загрузка файлов TMX](https://kitao.dev/pyxel/builder-manual/#s-import-tmx).",
+            "tr": "Belirtilen TMX katmanını (x, y) konumuna yükler. Katman numaraları 0'dan başlar. TMX dosyasını hazırlamak için [TMX dosyası yükleme](https://kitao.dev/pyxel/builder-manual/#s-import-tmx) bölümüne bakın.",
+            "uk": "Завантажує вказаний шар TMX у точку (x, y). Нумерація шарів починається з 0. Про підготовку TMX-файлу див. [Завантаження файлів TMX](https://kitao.dev/pyxel/builder-manual/#s-import-tmx)."
           },
           "params": [
             {
