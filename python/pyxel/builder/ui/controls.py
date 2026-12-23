@@ -60,6 +60,7 @@ class Button(Widget):
     hovered = Property(False)
     focusable = True
     outset = (0, 0, 0, 1)
+    icon_lift = 0  # Pixels the icon rises to draw attention
 
     def __init__(self, text="", *, icon=None, primary=False, repeat=False, **kw):
         super().__init__(**kw)
@@ -67,7 +68,7 @@ class Button(Widget):
         self.primary, self.repeat = primary, repeat
         self._press = None
         self._held_frames = 0
-        self._flash = 0
+        self._flash_end = 0
 
     @property
     def kind(self):
@@ -85,15 +86,12 @@ class Button(Widget):
         theme = self.theme
         if self.icon is not None and not self.text:
             return theme.icon_width, theme.control_height
-        for width in (theme.wide_width, theme.long_width, theme.chip_width):
-            if theme.text_width(self.text) <= width - 2 * (1 + theme.pad):
-                return width, theme.control_height
-        return theme.chip_width, theme.control_height
+        return theme.long_width, theme.control_height
 
     # Activation
 
     def activate(self):
-        self._flash = self.theme.flash_frames
+        self._flash_end = self.root._state().frame + self.theme.flash_frames
         self.on_click()
         self.dispatch("click")
 
@@ -113,6 +111,16 @@ class Button(Widget):
         self.pressed = False
 
     # Event handlers
+
+    def drag_hint(self, pointer):
+        # A touch has no hover. While held, show what releasing will do.
+        if (
+            pointer.device == "touch"
+            and self.pressed
+            and self._press == ("pointer", pointer.id)
+        ):
+            return self.focus_hint()
+        return ""
 
     def on_pointer_down(self, e):
         if self._press is None:
@@ -163,8 +171,6 @@ class Button(Widget):
         return True
 
     def on_update(self):
-        if self._flash:
-            self._flash -= 1
         if self.repeat and self.pressed:
             theme = self.theme
             self._held_frames += 1
@@ -176,7 +182,7 @@ class Button(Widget):
 
     @property
     def down(self):
-        return self.pressed or self._flash > 0
+        return self.pressed or self.root._state().frame < self._flash_end
 
     # Draw the body for the current state; return (ink, face, dy)
     def draw_body(self, g, inverted=None):
@@ -207,7 +213,8 @@ class Button(Widget):
         x = (self.width - icon_width - theme.text_width(text) + 1) // 2
         if self.icon is not None:
             left, width = (x, icon_width - theme.gap) if text else (1, self.width - 2)
-            g.icon_in(left, 1 + dy, width, self.height - 2, self.icon, ink, face)
+            top = 1 + dy - self.icon_lift
+            g.icon_in(left, top, width, self.height - 2, self.icon, ink, face)
         if text:
             g.text(
                 x + icon_width, (self.height - theme.text_height) // 2 + dy, text, ink
@@ -336,6 +343,7 @@ class TextField(Widget):
     value = Property("")
     focusable = True
     cursor = "ibeam"
+    text_input = True
     outset = (1, 1, 1, 1)
 
     def __init__(self, value="", *, chars=8, allowed=None, upper=False, **kw):
@@ -513,13 +521,13 @@ class TextField(Widget):
         valid = self.valid()
         shown = self.draft if editing else self.format(self.value)
         if not self.enabled:
-            border = ink = theme.muted
+            border, ink, face = theme.muted, theme.secondary, theme.face
         else:
             border = theme.ink if valid or not editing else theme.alert
-            ink = theme.ink
+            ink, face = theme.ink, theme.field
 
         square = "right" if width < self.width else None
-        g.frame(0, 0, width, self.height, border, theme.field, 2, square)
+        g.frame(0, 0, width, self.height, border, face, 2, square)
 
         shown = shown[-self.chars :] if len(shown) > self.chars else shown
         tx = 3
@@ -572,6 +580,7 @@ class NumberField(TextField):
         self.number_kind, self.decimals = kind, decimals
         self.min, self.max = min, max
         self.stepper = stepper
+        self.step_size = 1
         self._step = None  # Pointer id and delta while an arrow is held
         self._held_frames = 0
 
@@ -639,15 +648,32 @@ class NumberField(TextField):
     def yields_to_pan(self):
         return self._step is None
 
+    def _step_base(self):
+        if self.untouched():
+            return self.value
+        try:
+            return self.parse(self.draft)
+        except ValueError:
+            return None
+
     def can_step(self, delta):
+        value = self._step_base()
+        if value is None:
+            return False
         if delta > 0:
-            return self.max is None or self.value < self.max
-        return self.min is None or self.value > self.min
+            return self.max is None or value < self.max
+        return self.min is None or value > self.min
 
     def step(self, delta):
-        if not self.commit_edit():
+        value = self._step_base()
+        if value is None:
             return
-        value = self.value + delta
+        # Stepping a draft is a single edit, even when the old value was
+        # at the limit. The intermediate number must not change banks.
+        if self.focused:
+            self.cancel_edit()
+            self.root._state().set_focus(None)
+        value += delta * self.step_size
         if self.min is not None:
             value = max(self.min, value)
         if self.max is not None:
@@ -663,10 +689,15 @@ class NumberField(TextField):
 
     def hint_at(self, x, y):
         arrow = self._arrow_at(x, y)
-        if arrow is not None:
+        if arrow is not None and self.can_step(arrow):
             theme = self.theme
             direction = theme.phrase("up" if arrow > 0 else "down")
-            return theme.phrase("step", direction=direction)
+            return theme.phrase(
+                "step",
+                direction=direction,
+                amount=self.step_size,
+                large=10 * self.step_size,
+            )
         return super().hint_at(x, y)
 
     def cursor_at(self, x, y):
@@ -678,6 +709,7 @@ class NumberField(TextField):
         arrow = self._arrow_at(e.x, e.y)
         if arrow is None:
             return super().on_pointer_down(e)
+        e.pointer.data["stepper"] = True
         if self._step is None and self.can_step(arrow):
             self._step = (e.pointer.id, arrow * (10 if e.shift else 1))
             self._held_frames = 0
@@ -685,8 +717,9 @@ class NumberField(TextField):
         return True
 
     def on_pointer_up(self, e):
-        if self._step and self._step[0] == e.pointer.id:
-            self._step = None
+        if e.pointer.data.get("stepper"):
+            if self._step and self._step[0] == e.pointer.id:
+                self._step = None
             return True
         return super().on_pointer_up(e)
 

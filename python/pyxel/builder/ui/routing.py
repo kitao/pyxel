@@ -2,12 +2,10 @@ from dataclasses import dataclass, replace
 
 import pyxel
 
-from .animation import advance
 from .drawing import Painter
 from .events import Event, Pointer
-from .icons import CURSORS
+from .icons import draw_cursor
 from .input import HostInput
-from .widget import intersect
 
 _NAVIGATION_KEYS = (
     pyxel.KEY_UP,
@@ -67,15 +65,16 @@ class RootState:
         self.keys = {}
 
         self.hover_path = ()
+        self.disabled_hint = ""
         self.hover_point = None
         self.mouse = None
         self.last_click = None
 
         self.frame = 0
-        self.animations = []
         self.message_text = ""
         self.message_until = 0
-        self.applied_cursor = None
+        self.clear_on_input = False
+        self.message_mouse = None
         self.host = None
 
     # Scope and liveness
@@ -97,6 +96,13 @@ class RootState:
                 break
             scopes.append(layer.popup)
         return scopes
+
+    @property
+    def modal(self):
+        for layer in reversed(self.layers):
+            if not layer.popup.transient:
+                return layer.popup
+        return None
 
     def layer_of(self, widget):
         popups = [layer.popup for layer in self.layers]
@@ -185,6 +191,8 @@ class RootState:
             return True
         if target is not None and focus in target.ancestors():
             return True
+        if focus.text_input:
+            return self.set_focus(None)
         return focus.commit_edit()
 
     # Popups
@@ -198,6 +206,8 @@ class RootState:
         self.cancel_all()
         popup.parent = self.root  # Attached above the tree, not a child
         self.layers.append(Layer(popup, anchor, self.focus))
+        if not popup.transient:
+            self.message("")
         if preserve_edit:
             # Keep the draft and caret while the user decides whether to leave.
             self.focus = None
@@ -256,7 +266,6 @@ class RootState:
                 pointer.owner.finish_drag()
 
     def cancel_all(self):
-        self.last_click = None
         for pid in tuple(self.pointers):
             self.cancel_pointer(pid)
         self.cancel_keys()
@@ -284,7 +293,6 @@ class RootState:
             self._move_focus(None)
         if self.hover_path and inside(self.hover_path[0]):
             self.update_hover(None)
-        self.animations[:] = [run for run in self.animations if not inside(run.widget)]
 
     def validate(self):
         for pid, pointer in tuple(self.pointers.items()):
@@ -330,10 +338,18 @@ class RootState:
 
     def dispatch(self, e):
         kind = e.kind
+        # Acknowledgements yield to the next action or a new control's hint.
+        # Moving content under a stationary pointer does not dismiss them.
+        if self.clear_on_input and (
+            kind in ("pointer_down", "wheel", "file_drop")
+            or (kind == "key_down" and not e.repeat)
+        ):
+            self.message("")
         if kind in ("pointer_down", "pointer_move", "pointer_up", "pointer_cancel"):
             self.arrange()
             getattr(self, kind)(e)
         elif kind == "wheel":
+            self.last_click = None
             self.arrange()
             self.wheel(e)
         elif kind == "key_down":
@@ -341,12 +357,14 @@ class RootState:
         elif kind == "key_up":
             self.key_up(e)
         elif kind in ("text", "composition"):
+            self.last_click = None
             if self.focus is not None and self.alive(self.focus):
                 self.call(self.focus, "on_" + kind, e)
         elif kind == "file_drop":
             self.arrange()
             self.file_drop(e)
         elif kind == "cancel":
+            self.last_click = None
             self.cancel_all()
             self.mouse = None
             self.update_hover(None)
@@ -364,11 +382,21 @@ class RootState:
             return  # Another mouse button during a press belongs to nobody
         self.ignored.discard(pid)
         self.keyboard = False
-        if e.device == "mouse":
-            self.mouse = (e.x, e.y)
-
         target = self.hit(e.x, e.y)
-        pointer = Pointer(pid, e.device, e.button, e.x, e.y, e.x, e.y)
+        # A touch must not act on a previous mouse hover.
+        self.mouse = (e.x, e.y) if e.device == "mouse" else None
+        self.update_hover(target if self.mouse else None)
+        # A click can put another widget under the pointer. The second press
+        # of a double click must not act on it.
+        last = self.last_click
+        if self._repeats(last, e) and last.widget is not target:
+            last.frame = self.frame  # Ignore the rest of a rapid run too
+            self.ignored.add(pid)
+            return
+
+        pointer = Pointer(
+            pid, e.device, e.button, e.x, e.y, self.frame, target, e.x, e.y
+        )
         if self.layers and target is None:
             scopes = self.pointer_scopes
             if scopes[-1].transient:
@@ -388,8 +416,17 @@ class RootState:
             self.ignored.add(pid)
             return
 
+        if (
+            e.device == "touch"
+            and target
+            and not target.enabled
+            and target.disabled_hint
+        ):
+            self.message(target.disabled_hint, until_input=True)
         pointer.clicks = self._count_clicks(target, e)
         self.pointers[pid] = pointer
+        if e.device == "touch" and self._join_pan(pointer):
+            return
         e = replace(e, pointer=pointer)
         owner = None
         if target is not None and self.alive(target):
@@ -423,7 +460,8 @@ class RootState:
 
     def pointer_move(self, e):
         pid = e.pointer_id
-        if e.device == "mouse":
+        if e.device == "mouse" and self.mouse != (e.x, e.y):
+            self.keyboard = False
             self.mouse = (e.x, e.y)
         pointer = self.pointers.get(pid)
         if pointer is None:
@@ -472,11 +510,14 @@ class RootState:
         if target is None or not self.commit_focus(target):
             return
         self.bubble(target, "on_wheel", e)
+        self.mouse = e.x, e.y
+        self._refresh_hover()
 
     def key_down(self, e):
         self.last_click = None
-        if e.repeat and e.key in self.keys:
-            owner = self.keys[e.key]
+        if e.repeat:
+            # A key cancelled by a popup or screen change stays released.
+            owner = self.keys.get(e.key)
             if owner is not None and self.alive(owner):
                 self.call(owner, "on_key_down", e)
             return
@@ -488,14 +529,23 @@ class RootState:
             self.keys[e.key] = None
             return
 
+        # A shortcut can use a pointer that moved earlier in this frame.
+        self._refresh_hover()
+
+        # A command can change scope and cancel this very key.
+        self.keys[e.key] = None
+        scope = self.scope
         owner = self._route_key(e)
+        if self.scope is not scope and self.layers:
+            self.keyboard = True
         if owner is None and e.key == pyxel.KEY_TAB and not e.control:
             self._tab(-1 if e.shift else 1)
             owner = self.scope
         if owner is None and e.key == pyxel.KEY_ESCAPE and self.layers:
             self.layers[-1].popup.dismiss()
             owner = self.root
-        self.keys[e.key] = owner if owner is not None and self.alive(owner) else None
+        if e.key in self.keys and owner is not None and self.alive(owner):
+            self.keys[e.key] = owner
 
     def _route_key(self, e):
         scope = self.scope
@@ -515,8 +565,6 @@ class RootState:
         for node in path:
             if not self.alive(node):
                 return None
-            if node is not self.focus and e.control and not self.commit_focus():
-                return node  # An invalid entry keeps shortcuts from acting elsewhere
             if self.call(node, "on_key_down", e):
                 if node is self.focus and e.key in _NAVIGATION_KEYS:
                     self.keyboard = True
@@ -543,13 +591,26 @@ class RootState:
 
     def file_drop(self, e):
         x, y = self.mouse or (0, 0)
-        target = self.hit(x, y) or self.scope
         if not self.commit_focus():
             return
+        target = self.hit(x, y) or self.scope
+        # A disabled control cannot take files, but its container still can.
+        while target is not self.scope and not target.active:
+            target = target.parent
         e = replace(e, screen_x=x, screen_y=y)
         self.bubble(target, "on_file_drop", e)
 
     # Clicks
+
+    def _repeats(self, last, e):
+        theme = self.root.theme
+        return (
+            last is not None
+            and last.device == e.device
+            and last.button == e.button
+            and self.frame - last.frame <= theme.double_click_frames
+            and max(abs(last.x - e.x), abs(last.y - e.y)) < theme.drag_distance
+        )
 
     def _count_clicks(self, target, e):
         last, self.last_click = self.last_click, None
@@ -558,16 +619,7 @@ class RootState:
 
         ox, oy = target.screen_origin
         item = target.item_at(e.x - ox, e.y - oy)
-        theme = self.root.theme
-        if (
-            last is not None
-            and last.widget is target
-            and last.item == item
-            and last.device == e.device
-            and last.button == e.button
-            and self.frame - last.frame <= theme.double_click_frames
-            and max(abs(last.x - e.x), abs(last.y - e.y)) < theme.drag_distance
-        ):
+        if self._repeats(last, e) and last.widget is target and last.item == item:
             return last.count + 1
         return 1
 
@@ -594,6 +646,10 @@ class RootState:
 
     # Touch panning
 
+    # A hold can commit an action before the finger starts moving.
+    def prevent_pan(self, pointer_id):
+        self.pans.pop(pointer_id, None)
+
     def _take_for_pan(self, pointer):
         views = self.pans.get(pointer.id)
         if not views:
@@ -611,6 +667,44 @@ class RootState:
         pointer.owner = view
         view.begin_pan(pointer)
         return True
+
+    # Two fingers landing together on a widget that keeps its own drags, such
+    # as a canvas, move its view. A later one leaves the drag alone. While
+    # fingers are moving a view, any other that lands in it joins them.
+    def _join_pan(self, pointer):
+        if pointer.target is None:
+            return False
+        for first in tuple(self.pointers.values()):
+            if first is pointer or first.device != "touch" or first.target is None:
+                continue
+            view = first.owner
+            if view is not None and view.pannable:
+                if view not in pointer.target.ancestors():
+                    continue
+            else:
+                if self.frame - first.frame >= self.root.theme.hold_frames:
+                    continue
+                view = self._shared_view(first.target, pointer.target)
+                if view is None:
+                    continue
+                self._cancel_owner(first)
+                self.pans.pop(first.id, None)
+                self.drags.pop(first.id, None)
+                first.owner = view
+                view.begin_pan(first)
+            pointer.owner = view
+            view.begin_pan(pointer)
+            return True
+        return False
+
+    # Either finger may land beside the widget.
+    def _shared_view(self, a, b):
+        for widget, other in ((a, b), (b, a)):
+            if not widget.yields_to_pan:
+                view = next((v for v in widget.ancestors() if v.pannable), None)
+                if view is not None and other in (widget, view):
+                    return view
+        return None
 
     # Drag and drop
 
@@ -673,13 +767,29 @@ class RootState:
 
     # Hover, status text, and the pointer shape
 
+    def _refresh_hover(self):
+        if self.mouse:
+            self.arrange()
+            self.update_hover(self.hit(*self.mouse))
+
     # Tell the widgets under the mouse that it entered, moved over, or left them
     def update_hover(self, target):
+        self.disabled_hint = (
+            target.disabled_hint if target and not target.enabled else ""
+        )
         path = tuple(n for n in target.ancestors() if self.alive(n)) if target else ()
         old = self.hover_path
-        if old == path and self.mouse == self.hover_point:
+        # Scrolling or zooming can move content under a stationary pointer.
+        point = self.mouse, tuple(node.screen_rect for node in path)
+        if old == path and self.hover_point == point:
             return
-        self.hover_path, self.hover_point = path, self.mouse
+        if (
+            self.clear_on_input
+            and self.message_mouse != self.mouse
+            and target is not self.hover
+        ):
+            self.message("")
+        self.hover_path, self.hover_point = path, point
         x, y = self.mouse or (0, 0)
 
         for node in old:
@@ -716,9 +826,17 @@ class RootState:
                 return alert
         if self.message_text and self.frame < self.message_until:
             return self.message_text
+        # A captured drag can scroll past the edge onto another control.
+        for pointer in self.pointers.values():
+            if pointer.owner is not None and (hint := pointer.owner.drag_hint(pointer)):
+                return hint
+        if self.keyboard and self.alive(focus):
+            return focus.focus_hint()
         if self.mouse is None:
             return ""
 
+        if self.disabled_hint:
+            return self.disabled_hint
         x, y = self.mouse
         for node in self.hover_path:
             ox, oy = node.screen_origin
@@ -727,7 +845,9 @@ class RootState:
                 return text
         return ""
 
-    def message(self, text, frames=None):
+    def message(self, text, frames=None, *, until_input=False):
+        self.clear_on_input = until_input
+        self.message_mouse = self.mouse
         self.message_text = text
         self.message_until = self.frame + (
             self.root.theme.message_frames if frames is None else frames
@@ -736,6 +856,8 @@ class RootState:
     def pointer_shape(self):
         for pointer in self.pointers.values():
             if pointer.device == "mouse" and pointer.owner is not None:
+                if pointer.owner not in self.hover_path:
+                    return "arrow"
                 ox, oy = pointer.owner.screen_origin
                 return pointer.owner.cursor_at(pointer.x - ox, pointer.y - oy)
         if self.mouse is None:
@@ -762,31 +884,39 @@ class RootState:
             self.validate()
             self.dispatch(e)
 
+        # Widgets read hover in on_update. Check again after layout in
+        # case content moved under a stationary pointer.
+        if events:
+            self._refresh_hover()
         self.root._advance()
         for layer in tuple(self.layers):
             layer.popup._advance()
-        advance(self)
 
         self.arrange()
         self.validate()
         self.update_hover(self.hit(*self.mouse) if self.mouse else None)
 
     def draw(self, target):
+        show_mouse = target is None and self.mouse is not None
+        if target is None:
+            target = pyxel.screen
         self.arrange()
         root = self.root
         theme = root.theme
-        g = Painter(target, theme)
+        focus = self.focus if self.keyboard and self.alive(self.focus) else None
+        g = Painter(target, theme, focus)
         full = (0, 0, target.width, target.height)
         target.camera()
 
         root._paint(g, root.x, root.y, full, 1.0, theme)
+        modal = self.modal
         for layer in self.layers:
             popup = layer.popup
+            if popup is modal:
+                g.begin(root.x, root.y, full, 1.0, theme)
+                root.on_draw_modal(g)
+                g.end()
             popup._paint(g, root.x + popup.x, root.y + popup.y, full, 1.0, theme)
-
-        focus = self.focus
-        if self.keyboard and focus is not None and self.alive(focus):
-            self._draw_focus_ring(g, focus)
 
         for pid, drag in self.drags.items():
             pointer = self.pointers.get(pid)
@@ -796,22 +926,5 @@ class RootState:
                 g.end()
 
         target.clip()
-        self._apply_cursor()
-
-    def _draw_focus_ring(self, g, focus):
-        clip = (0, 0, g.target.width, g.target.height)
-        for node in reversed(tuple(focus.ancestors())):
-            if node.clips_children and node is not focus:
-                clip = intersect(clip, node.screen_rect)
-        fx, fy, fw, fh = focus.focus_rect()
-        ox, oy = focus.screen_origin
-        theme = focus.theme
-        g.begin(ox, oy, clip, 1.0, theme)
-        g.frame(fx - 1, fy - 1, fw + 2, fh + 2, theme.accent, None, 2)
-        g.end()
-
-    def _apply_cursor(self):
-        shape = self.pointer_shape() or "arrow"
-        if shape != self.applied_cursor and shape in CURSORS:
-            pyxel.cursor.set(0, 0, CURSORS[shape])
-            self.applied_cursor = shape
+        if show_mouse:
+            draw_cursor(target, self.pointer_shape() or "arrow", *self.mouse)

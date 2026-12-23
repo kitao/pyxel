@@ -1,6 +1,5 @@
 import pyxel
 
-from .. import sample
 from ..parts.chrome import InkWell, icon_button
 from ..parts.icons import ICONS
 from ..parts.views import PixelView
@@ -23,17 +22,15 @@ from ..ui import (
 from .common import (
     LEFT_WIDTH,
     THEME,
+    PalettePanel,
     canvas,
     image_paint,
     number,
-    palette_panel,
     sub_label,
     two_columns,
     zoom_choice,
 )
 from .editing import EditingScreen
-
-ARTWORK = slice(sample.ART, sample.ART + 16)
 
 
 class Divider(Widget):
@@ -83,11 +80,12 @@ class PaletteScreen(EditingScreen):
     # Events:
     #   edited (target)
 
-    def __init__(self, app, **kw):
+    def __init__(self, app, display, **kw):
         super().__init__(app, **kw)
-        self.color = 12
-        self.originals = list(pyxel.colors[ARTWORK])
-        self.colors = self.originals.copy()
+        self.display = display
+        self.colors = display.colors
+        self.originals = self.colors.copy()
+        self.color = min(12, len(self.colors) - 1)
         self._before = False
         self._clipboard = None
         self.usage = {}
@@ -96,12 +94,12 @@ class PaletteScreen(EditingScreen):
         self.preview_index = index
         self.view = PixelView(
             self.image_size,
-            image_paint(lambda: pyxel.images[index.value]),
+            image_paint(display, lambda: pyxel.images[index.value]),
             zoom=2,
             tool="pick",
         )
         zoom = zoom_choice([1, 2, 4], 2)
-        zoom.bind(value=lambda _, z: setattr(self.view, "zoom", z))
+        self.view.bind_zoom(zoom)
         before = HoldButton("BEFORE", hint="HOLD TO SEE THE COLORS THE FILE HAD")
         before.bind(pressed=lambda _, down: self.show_before(down))
 
@@ -126,11 +124,11 @@ class PaletteScreen(EditingScreen):
             width=LEFT_WIDTH,
         )
 
-        self.palette = palette_panel(self.color)
+        self.palette = PalettePanel(display, self.color)
         self.color_panel = self.make_color_panel()
         self.add_child(two_columns(preview, self.palette, self.color_panel))
 
-        self.palette.grid.bind(selected=lambda _, i: self.select(i))
+        self.palette.bind(selected=lambda _, i: self.select(i))
         self.view.bind(
             pick=lambda _, u, v: self.select(pyxel.images[index.value].pget(u, v))
         )
@@ -143,16 +141,21 @@ class PaletteScreen(EditingScreen):
 
     # Public methods
 
+    def mark_saved(self):
+        super().mark_saved()
+        self.originals = self.colors.copy()
+        self.select(self.color)
+
     def select(self, color):
         if not 0 <= color < len(self.colors):
-            self.show_message(f"COLOR {color} IS OUTSIDE THE BUILDER PALETTE")
+            self.show_message(f"COLOR {color} IS OUTSIDE THE PROJECT PALETTE")
             return
         if color != self.color:
             self.cancel_gesture()
         self.color = color
-        self.palette.grid.selected = color
+        self.palette.selected = color
         self.color_panel.title = f"COLOR {color}"
-        pyxel.colors[sample.SPARE] = self.originals[color]
+        self.before_label.text = f"BEFORE #{self.originals[color]:06X}"
         self.show_rgb()
 
     def set_component(self, k, value):
@@ -164,8 +167,6 @@ class PaletteScreen(EditingScreen):
 
     def restore_edit(self, color, rgb):
         self.colors[color] = rgb
-        if not self._before:
-            pyxel.colors[sample.ART + color] = rgb
         self.select(color)
 
     def cancel_gesture(self):
@@ -174,7 +175,7 @@ class PaletteScreen(EditingScreen):
 
     def show_before(self, down):
         self._before = down
-        pyxel.colors[ARTWORK] = self.originals if down else self.colors
+        self.display.show(self.originals if down else self.colors)
         if not down:
             self.show_preview()
 
@@ -205,17 +206,17 @@ class PaletteScreen(EditingScreen):
 
     def make_color_panel(self):
         self.fields = {}
+        self.before_label = sub_label()
         rows = [
             Row(
+                self.before_label,
                 InkWell(
-                    lambda g, x, y, w, h: g.rect(x, y, w, h, sample.SPARE),
-                    hint="BEFORE",
-                ),
-                InkWell(
-                    lambda g, x, y, w, h: g.rect(x, y, w, h, sample.ART + self.color),
+                    lambda g, x, y, w, h: g.rect(
+                        x, y, w, h, self.display.slots[self.color]
+                    ),
                     hint="NOW",
                 ),
-                sub_label("BEFORE / NOW"),
+                sub_label("NOW"),
             )
         ]
 
@@ -249,7 +250,7 @@ class PaletteScreen(EditingScreen):
             bar = UsageBar(
                 lambda k=k: self.counts()[k],
                 lambda: max(self.counts()),
-                lambda: sample.ART + self.color,
+                lambda: self.display.slots[self.color],
                 grow=1,
             )
             usage_rows.append(Row(link, Gap(4), bar, align="center"))
@@ -269,7 +270,7 @@ class PaletteScreen(EditingScreen):
 
         return Panel(
             f"COLOR {self.color}",
-            Column(*rows, align="stretch"),
+            Column(*rows, gap=THEME.gap, align="stretch"),
             footer=[copy, self.paste, Gap(), self.revert],
             grow=1,
         )
@@ -297,7 +298,9 @@ class PaletteScreen(EditingScreen):
         rgb = (r << 16) | (g << 8) | b
         self.hex.value = rgb
         if not self._before:
-            pyxel.colors[sample.ART + self.color] = rgb
+            colors = self.colors.copy()
+            colors[self.color] = rgb
+            self.display.show(colors)
 
     def show_rgb(self):
         rgb = self.rgb()

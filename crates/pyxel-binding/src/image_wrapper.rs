@@ -1,5 +1,6 @@
 use pyo3::exceptions::{PyException, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyBytes;
 
 use crate::font_wrapper::Font;
 use crate::tilemap_wrapper::Tilemap;
@@ -331,7 +332,19 @@ fn resolve_include_colors(preferred: Option<bool>, deprecated: Option<bool>) -> 
     }
 }
 
+#[pyfunction(name = "_load_image_for_builder")]
+fn load_image_for_builder<'py>(
+    py: Python<'py>,
+    filename: &str,
+    colors: Vec<u32>,
+) -> PyResult<(Image, Bound<'py, PyBytes>)> {
+    let (image, alpha) =
+        pyxel::Image::load_for_builder(filename, colors).map_err(PyException::new_err)?;
+    Ok((Image::wrap(image), PyBytes::new(py, &alpha)))
+}
+
 pub fn add_image_class(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Image>()?;
+    m.add_function(wrap_pyfunction!(load_image_for_builder, m)?)?;
     Ok(())
 }

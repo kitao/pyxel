@@ -55,9 +55,22 @@ fn save(
 
 // Builder stages the resource and its companion before exporting either file.
 #[pyfunction(name = "_write_resource")]
-fn write_resource(filename: &str) -> PyResult<()> {
+#[pyo3(signature = (filename, exclude_images=None, exclude_tilemaps=None, exclude_sounds=None, exclude_musics=None))]
+fn write_resource(
+    filename: &str,
+    exclude_images: Option<bool>,
+    exclude_tilemaps: Option<bool>,
+    exclude_sounds: Option<bool>,
+    exclude_musics: Option<bool>,
+) -> PyResult<()> {
     pyxel()
-        .write_resource(filename, None, None, None, None)
+        .write_resource(
+            filename,
+            exclude_images,
+            exclude_tilemaps,
+            exclude_sounds,
+            exclude_musics,
+        )
         .map_err(PyException::new_err)
 }
 

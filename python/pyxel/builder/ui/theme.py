@@ -9,7 +9,7 @@ TEXTS = {
     "fold": "Hide {title}",
     "unfold": "Show {title}",
     "scroll": "Drag, click the rail, or use the wheel",
-    "step": "{direction} by 1 (Shift: 10), hold to repeat",
+    "step": "{direction} by {amount} (Shift: {large}), hold to repeat",
     "up": "Up",
     "down": "Down",
     "invalid": "Enter {needed}, Esc to cancel",
@@ -36,6 +36,7 @@ class Theme:
     selection: int = 6
     accent: int = 12
     alert: int = 8  # An entry that cannot be confirmed
+    active: int = 14  # What is happening now, such as the note being played
     secondary: int = 5
     shadow: int = 13
     desktop: int = 6

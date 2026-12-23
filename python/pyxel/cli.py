@@ -36,7 +36,10 @@ def cli() -> None:
             ["edit", f"[PYXEL_RESOURCE_FILE({pyxel.RESOURCE_FILE_EXTENSION})]"],
             edit_pyxel_resource,
         ),
-        (["builder"], run_builder),
+        (
+            ["builder", f"[PYXEL_RESOURCE_FILE({pyxel.RESOURCE_FILE_EXTENSION})]"],
+            run_builder,
+        ),
         (["package", "APP_DIR", "STARTUP_SCRIPT_FILE(.py)"], package_pyxel_app),
         (
             ["app2exe", f"PYXEL_APP_FILE({pyxel.APP_FILE_EXTENSION})"],
@@ -161,10 +164,20 @@ def play_pyxel_app(pyxel_app_file: str) -> None:
     runpy.run_path(str(startup_script), run_name="__main__")
 
 
-def run_builder() -> None:
+def run_builder(pyxel_resource_file: str | None = None) -> None:
     from pyxel.builder.app import App
 
-    App().run()
+    path = None
+    if pyxel_resource_file is not None:
+        filename = _complete_extension(
+            pyxel_resource_file, "builder", pyxel.RESOURCE_FILE_EXTENSION
+        )
+        # pyxel.init changes the working directory.
+        path = Path(filename).absolute()
+        _check_dir_exists(path.parent)
+        if path.is_dir():
+            _exit_with_error(f"'{filename}' is a directory")
+    App(path).run()
 
 
 def edit_pyxel_resource(

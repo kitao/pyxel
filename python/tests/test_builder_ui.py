@@ -1,7 +1,6 @@
 import pytest
 import pyxel
 from pyxel.builder.ui import (
-    Animation,
     Button,
     CellGrid,
     Column,
@@ -12,6 +11,7 @@ from pyxel.builder.ui import (
     Label,
     Menu,
     NumberField,
+    Panel,
     Property,
     Row,
     ScrollView,
@@ -213,6 +213,50 @@ def test_double_click_counts_within_the_theme_frames():
     assert counts == [1, 2, 1]
 
 
+@pytest.mark.parametrize("change", ["hide", "open", "close"])
+def test_a_run_of_clicks_acts_only_on_the_widget_it_started_on(change):
+    below = Button("BELOW", width=160)
+    below.fixed_height = 120
+    button = Button("FIRST")
+    root = tree(below, button)
+    clicks = []
+    below.bind(click=clicks.append)
+    dialog = Dialog("TITLE", Label("BODY"))
+    dialog.ok_button.bind(click=clicks.append)
+    if change == "close":
+        dialog.open(root)
+        root.update([])
+        button = dialog.cancel_button
+    elif change == "open":
+        button.bind(click=lambda _: dialog.open(root))
+    else:
+        button.bind(click=lambda _: setattr(button, "visible", False))
+    ox, oy = button.screen_origin
+    press = click(ox + 5, oy + 5)
+    for _ in range(4):
+        root.update(press)
+    assert clicks == [] and dialog.is_open == (change == "open")
+    dialog.close()
+    button.visible = False
+    for _ in range(root.theme.double_click_frames + 1):
+        root.update([])
+    root.update(press)
+    assert clicks == [below]
+
+
+def test_button_flash_ends_while_its_screen_is_hidden():
+    button = Button("OPEN")
+    screen = Column(button)
+    root = tree(screen)
+    button.bind(click=lambda _: setattr(screen, "visible", False))
+    root.update(click(5, 5))
+    assert button.down
+    for _ in range(root.theme.flash_frames):
+        root.update([])
+    screen.visible = True
+    assert not button.down
+
+
 def test_touch_drag_turns_into_a_scroll_and_cancels_the_button():
     button = Button("OK")
     content = Column(button, Widget(width=40, height=200))
@@ -230,16 +274,86 @@ def test_touch_drag_turns_into_a_scroll_and_cancels_the_button():
     assert clicks == []
 
 
-def test_two_fingers_on_one_widget_both_reach_it():
-    canvas = Probe(width=100, height=100)
-    canvas.yields_to_pan = False  # Pinches and strokes are its own
-    view = ScrollView(Column(canvas), width=80, height=80)
+def canvas_view():
+    canvas = Probe(width=300, height=300)
+    canvas.yields_to_pan = False  # Strokes are its own
+    view = ScrollView(canvas, width=80, height=80)
     root = tree(view)
-    root.update([touch("down", 10, 10, 1), touch("down", 30, 30, 2)])
+    view.scroll_to(100, 100)
+    root.update([])
+    return root, view, canvas
+
+
+def test_a_later_finger_reaches_the_widget_without_ending_a_drag():
+    root, view, canvas = canvas_view()
+    root.update([touch("down", 10, 10, 1)])
+    for _ in range(root.theme.hold_frames - 1):
+        root.update([])
+    root.update([touch("down", 30, 30, 2)])
     root.update([touch("move", 5, 5, 1), touch("move", 40, 40, 2)])
     fingers = {entry[3] for entry in canvas.log if entry[0] == "pointer_move"}
     assert fingers == {("touch", 1), ("touch", 2)}
-    assert view.scroll_x == view.scroll_y == 0
+    assert "pointer_cancel" not in canvas.kinds()
+    assert view.scroll_x == view.scroll_y == 100
+
+
+def test_two_fingers_landing_together_move_the_view():
+    root, view, canvas = canvas_view()
+    root.update([touch("down", 10, 10, 1), touch("move", 13, 10, 1)])
+    for _ in range(root.theme.hold_frames - 2):
+        root.update([])
+    root.update([touch("down", 30, 30, 2)])
+    assert canvas.kinds() == ["pointer_down", "pointer_move", "pointer_cancel"]
+    assert (view.scroll_x, view.scroll_y) == (100, 100)
+
+    # A pinch holds the view. Moving both fingers drags it along.
+    root.update([touch("move", 3, 10, 1), touch("move", 40, 30, 2)])
+    assert (view.scroll_x, view.scroll_y) == (100, 100)
+    root.update([touch("move", 23, 14, 1), touch("move", 60, 34, 2)])
+    assert (view.scroll_x, view.scroll_y) == (80, 96)
+
+    # Another finger joins, and lifting any of them never makes the view jump.
+    root.update([touch("down", 50, 50, 3), touch("move", 32, 14, 1)])
+    assert (view.scroll_x, view.scroll_y) == (77, 96)
+    root.update([touch("up", 32, 14, 1), touch("up", 60, 34, 2)])
+    assert (view.scroll_x, view.scroll_y) == (77, 96)
+    root.update([touch("move", 45, 48, 3), touch("up", 45, 48, 3)])
+    assert (view.scroll_x, view.scroll_y) == (82, 98)
+    assert canvas.kinds() == ["pointer_down", "pointer_move", "pointer_cancel"]
+
+    root.update([touch("down", 10, 10, 1)])
+    assert canvas.kinds()[-1] == "pointer_down"
+
+
+@pytest.mark.parametrize("points", [((10, 10), (60, 60)), ((60, 60), (10, 10))])
+def test_two_fingers_do_not_draw_when_one_lands_beside_a_small_canvas(points):
+    canvas = Probe(width=30, height=30)
+    canvas.yields_to_pan = False
+    root = tree(ScrollView(canvas, width=80, height=80, content_width=30))
+    (ax, ay), (bx, by) = points
+    root.update([touch("down", ax, ay, 1), touch("move", ax + 9, ay, 1)])
+    root.update([touch("down", bx, by, 2), touch("move", bx, by + 9, 2)])
+    root.update([touch("up", ax + 9, ay, 1), touch("up", bx, by + 9, 2)])
+    assert canvas.kinds() in ([], ["pointer_down", "pointer_move", "pointer_cancel"])
+
+
+def test_two_fingers_landing_together_can_still_tap_a_widget_that_pans():
+    taps = Probe(width=300, height=300)
+    root = tree(ScrollView(taps, width=80, height=80))
+    root.update([touch("down", 10, 10, 1), touch("down", 30, 30, 2)])
+    root.update([touch("up", 10, 10, 1), touch("up", 30, 30, 2)])
+    assert taps.kinds() == ["pointer_down"] * 2 + ["pointer_up"] * 2
+
+
+def test_fingers_on_different_widgets_keep_their_own_drags():
+    first, second = Probe(width=30, height=100), Probe(width=30, height=100)
+    first.yields_to_pan = second.yields_to_pan = False
+    view = ScrollView(Row(first, second), width=80, height=50)
+    root = tree(view)
+    root.update([touch("down", 10, 10, 1), touch("down", 45, 10, 2)])
+    root.update([touch("move", 10, 5, 1), touch("move", 45, 5, 2)])
+    assert first.kinds() == second.kinds() == ["pointer_down", "pointer_move"]
+    assert view.scroll_y == 0
 
 
 def test_mouse_buttons_choose_who_takes_the_press():
@@ -349,6 +463,64 @@ def test_tab_moves_focus_and_an_invalid_entry_keeps_it():
     assert second.focused and second.value == 1
 
 
+@pytest.mark.parametrize("point", [mouse, touch])
+def test_stepper_uses_the_draft_once_and_disabled_arrows_never_start_typing(point):
+    field = NumberField(9, chars=2, min=0, max=9, stepper=True)
+    commits = []
+    field.bind(commit=lambda _, value: commits.append(value))
+    root = tree(Row(field))
+    x, y = field.screen_origin
+    up = x + field.width - 3, y + 3
+    root.update([point("down", *up), point("up", *up)])
+    assert not field.focused and not commits
+    field.request_focus()
+    root.update([raw_event("text", text="3"), point("down", *up), point("up", *up)])
+    assert not field.focused and field.value == 4 and commits == [4]
+    field.request_focus()
+    root.update([raw_event("text", text="99"), point("down", *up), point("up", *up)])
+    assert field.focused and field.draft == "99" and commits == [4]
+
+
+def test_entries_are_edited_at_the_caret():
+    field = NumberField(5, chars=3, min=0, max=999)
+    root = tree(field)
+    field.request_focus()
+    root.update([raw_event("text", text="123")])
+    for code, draft in [
+        (pyxel.KEY_LEFT, "123"),
+        (pyxel.KEY_BACKSPACE, "13"),
+        (pyxel.KEY_HOME, "13"),
+        (pyxel.KEY_BACKSPACE, "13"),
+        (pyxel.KEY_DELETE, "3"),
+        (pyxel.KEY_END, "3"),
+        (pyxel.KEY_DELETE, "3"),
+    ]:
+        root.update(key(code))
+        assert field.draft == draft
+    root.update([raw_event("text", text="4"), *key(pyxel.KEY_RETURN)])
+    assert field.value == 34
+
+
+def test_the_wheel_steps_a_number_within_its_range_but_not_a_draft():
+    field = NumberField(5, chars=2, min=0, max=20, stepper=True)
+    root = tree(field)
+    commits = []
+    field.bind(commit=lambda _, value: commits.append(value))
+
+    def wheel(dy, **mods):
+        root.update([mouse("move", 3, 3), raw_event("wheel", 3, 3, dy=dy, **mods)])
+
+    wheel(1)
+    wheel(1, shift=True)
+    wheel(1, shift=True)
+    wheel(1)
+    assert commits == [6, 16, 20]
+    field.request_focus()
+    root.update([raw_event("text", text="7")])
+    wheel(-1)
+    assert field.draft == "7" and field.value == 20
+
+
 def test_a_number_out_of_range_shows_a_question_mark_and_stays_until_replaced():
     field = NumberField(300, chars=3, min=0, max=255)
     commits = []
@@ -375,12 +547,54 @@ def test_keys_keep_the_chosen_cell_in_view_inside_a_scroll_view():
     assert view.scroll_y <= top and top + 10 <= view.scroll_y + view.view_height
 
 
+@pytest.mark.parametrize("size", [32, 128])
+def test_focus_outlines_the_viewport_without_painting_over_its_contents(size):
+    content = Widget(width=size, height=size)
+    content.focusable = True
+    view = ScrollView(content, width=34, height=34, bars="")
+    root = tree(view)
+    view.scroll_to(16, 24)
+    root.update(key(pyxel.KEY_TAB))
+    assert content.focused
+    frame = pyxel.Image(root.width, root.height)
+    root.draw(frame)
+    x, y, w, h = view.viewport.screen_rect
+    for i in range(w):
+        assert frame.pget(x + i, y - 1) == frame.pget(x + i, y + h) == root.theme.accent
+    for j in range(h):
+        assert frame.pget(x - 1, y + j) == frame.pget(x + w, y + j) == root.theme.accent
+    assert all(
+        frame.pget(x + i, y + j) != root.theme.accent
+        for i in range(w)
+        for j in range(h)
+    )
+
+
 def test_arrow_keys_start_from_the_first_cell_when_none_is_chosen():
     grid = CellGrid(9, 3, 10, 10, lambda *_: None)
     root = tree(grid)
     grid.request_focus()
     root.update(key(pyxel.KEY_DOWN))
     assert grid.selected == 0
+
+
+def test_up_and_down_stay_in_their_column_at_the_edges_of_a_grid():
+    grid = CellGrid(8, 3, 10, 10, lambda *_: None, selected=2)
+    root = tree(grid)
+    grid.request_focus()
+    for code, selected in (
+        (pyxel.KEY_UP, 2),
+        (pyxel.KEY_DOWN, 5),
+        (pyxel.KEY_DOWN, 7),
+        (pyxel.KEY_DOWN, 7),
+        (pyxel.KEY_LEFT, 6),
+        (pyxel.KEY_DOWN, 6),
+        (pyxel.KEY_UP, 3),
+        (pyxel.KEY_UP, 0),
+        (pyxel.KEY_LEFT, 0),
+    ):
+        root.update(key(code))
+        assert grid.selected == selected
 
 
 def test_a_number_wider_than_its_field_shows_a_question_mark():
@@ -457,6 +671,78 @@ def test_context_menu_opens_at_a_point_and_stays_on_screen():
     menu.open(area, at=(150, 20))
     root.update([])
     assert menu.y == 21 and menu.x + menu.width <= 158
+
+
+def test_menu_hint_and_enter_follow_the_last_input_device():
+    anchor = Button("EDIT")
+    root = tree(anchor)
+    menu = Menu([(1, "COPY"), (2, "CUT")])
+    first, second = menu.items
+    first.hint, second.hint = "COPY", "CUT"
+    actions = []
+    menu.bind(select=lambda _, action: actions.append(action))
+    menu.open(anchor)
+    root.update([])
+    x, y = first.screen_origin
+    root.update([mouse("move", x + 2, y + 2)])
+    assert first.focused and root.status_text() == "COPY"
+    root.update(key(pyxel.KEY_DOWN))
+    root.update([mouse("move", x + 2, y + 2)])
+    assert second.focused and root.status_text() == "CUT"
+    root.update([mouse("move", x + 3, y + 2)])
+    assert first.focused and root.status_text() == "COPY"
+    root.update(key(pyxel.KEY_RETURN))
+    assert actions == [1]
+
+
+def test_grid_hint_tracks_key_selection_without_a_mouse_move():
+    grid = CellGrid(3, 2, 10, 10, lambda *_: None, cell_hint=str, hint="GRID")
+    root = tree(grid)
+    root.update(click(2, 2))
+    root.update(key(pyxel.KEY_TAB))
+    root.update(key(pyxel.KEY_RIGHT))
+    assert grid.selected == 1 and root.status_text() == "1"
+    root.update([mouse("move", 12, 12)])
+    assert root.status_text() == "GRID"
+
+
+def test_menu_skips_disabled_commands_with_pointer_and_keyboard():
+    anchor = Button("EDIT")
+    root = tree(anchor)
+    menu = Menu([(1, "ONE"), (2, "TWO"), (3, "THREE")], selected=1)
+    first, disabled, last = menu.items
+    disabled.enabled = False
+    menu.open(anchor)
+    root.update(key(pyxel.KEY_DOWN))
+    assert last.focused
+    root.update(key(pyxel.KEY_UP))
+    assert first.focused
+    x, y = disabled.screen_origin
+    root.update(click(x + 2, y + 2))
+    assert menu.is_open
+
+
+def test_a_menu_choice_looks_the_same_from_the_keyboard_and_the_mouse():
+    anchor = Button("EDIT")
+    root = tree(anchor)
+    menu = Menu([(1, "ONE"), (2, "TWO")])
+    menu.open(anchor)
+    item = menu.items[1]
+    x, y, w, h = menu.screen_rect
+    _, top, _, height = item.screen_rect
+    keyboard, mouse = (pyxel.Image(root.width, root.height) for _ in range(2))
+    root.update(key(pyxel.KEY_UP))
+    assert item.focused and root._state().keyboard
+    root.draw(keyboard)
+    root.update([raw_event("pointer_move", x + 3, top + 2)])
+    assert item.focused and not root._state().keyboard
+    root.draw(mouse)
+    for j in range(h):
+        for i in range(w):
+            assert keyboard.pget(x + i, y + j) == mouse.pget(x + i, y + j)
+    for j in range(height):
+        for edge in (x, x + w - 1):
+            assert keyboard.pget(edge, top + j) == root.theme.ink
 
 
 def test_long_menu_scrolls_to_its_selection_and_accepts_the_last_item():
@@ -556,7 +842,7 @@ def test_dragging_one_item_onto_another_drops_its_data():
     assert log == [(0, 2)]
 
 
-# Properties, animation, and drawing
+# Properties and drawing
 
 
 def test_properties_notify_listeners_and_sync_keeps_two_equal():
@@ -572,32 +858,6 @@ def test_properties_notify_listeners_and_sync_keeps_two_equal():
     assert (a.zoom, b.zoom) == (2, 2) and seen == [4, 2]
 
 
-def test_replacing_one_animated_attribute_keeps_other_attributes_running():
-    box = Widget()
-    root = tree(box)
-    Animation(duration=4, offset_x=8, offset_y=12).start(box)
-    root.update([])
-    Animation(duration=1, offset_x=20).start(box)
-    for _ in range(3):
-        root.update([])
-    assert (box.offset_x, box.offset_y) == (20, 12)
-
-
-def test_animation_moves_values_over_frames_and_completes():
-    box = Widget(width=10, height=10)
-    root = tree(box)
-    done = []
-    animation = Animation(duration=4, offset_x=8, opacity=0.0)
-    animation.bind(complete=lambda _, widget: done.append(widget))
-    animation.start(box)
-    root.update([])
-    root.update([])
-    assert box.offset_x == 4 and done == []
-    root.update([])
-    root.update([])
-    assert box.offset_x == 8 and box.opacity == 0 and done == [box]
-
-
 def test_painter_draws_in_local_pixels_clipped_to_the_widget():
     class Dot(Widget):
         def on_draw(self, g):
@@ -611,3 +871,72 @@ def test_painter_draws_in_local_pixels_clipped_to_the_widget():
     root.draw(target)
     lit = {(x, y) for y in range(40) for x in range(40) if target.pget(x, y) == 8}
     assert lit == {(x, y) for x in range(10, 14) for y in range(20, 23)}
+
+
+def test_only_the_top_modal_gets_a_backdrop_and_menus_keep_it():
+    class Window(Widget):
+        def on_draw_modal(self, g):
+            calls.append(self._state().modal)
+
+        def dialog_area(self):
+            return 0, 20, self.width, self.height - 20
+
+    calls = []
+    root = Window(width=300, height=200)
+    frame = pyxel.Image(300, 200)
+    drop = DropDown(["A", "B"])
+    dialog = Dialog("SELECT", drop)
+    dialog.open(root)
+    assert dialog.y == 20 + (180 - dialog.height) // 2
+    drop.open_menu()
+    root.draw(frame)
+    assert calls == [dialog]
+    drop.menu.dismiss()
+    confirm = Dialog("CONFIRM", Label("REPLACE?"))
+    confirm.open(root)
+    root.draw(frame)
+    assert calls == [dialog, confirm]
+    confirm.dismiss()
+    dialog.dismiss()
+    root.draw(frame)
+    assert calls == [dialog, confirm]
+
+
+def test_panel_menu_and_dialog_cast_the_same_one_pixel_shadow():
+    root = Widget(width=200, height=140)
+    panel = root.add_child(Panel("TITLE", Label("BODY"), width=56, height=45))
+    menu = Menu([(0, "ONE")])
+    dialog = Dialog("ASK", Label("REPLACE?"))
+    frame = pyxel.Image(root.width, root.height)
+    color = root.theme.panel_shadow
+    for widget in (panel, menu, dialog):
+        if widget is not panel:
+            panel.visible = False
+            widget.open(root, at=(32, 24))
+        frame.cls(0)
+        root.draw(frame)
+        x, y, w, h = widget.screen_rect
+        assert [frame.pget(x + w + i, y + h // 2) for i in range(2)] == [color, 0]
+        assert [frame.pget(x + w // 2, y + h + i) for i in range(2)] == [color, 0]
+        if widget is not panel:
+            widget.close()
+
+
+def test_acknowledgements_yield_to_new_hints_but_warnings_stay():
+    left, right = Button(hint="LEFT"), Button(hint="RIGHT")
+    root = tree(Row(left, right, width=120, height=20))
+    root.update([mouse("move", 5, 5)])
+    root.show_message("COPIED", until_input=True)
+    root.update([mouse("move", 6, 5)])
+    assert root.status_text() == "COPIED"
+    root.update([mouse("move", right.x + 5, 5)])
+    assert root.status_text() == "RIGHT"
+    left.bind(click=lambda _: root.show_message("COPIED", until_input=True))
+    root.update([mouse("move", 5, 5), mouse("down", 5, 5), mouse("up", 5, 5)])
+    assert root.status_text() == "COPIED"
+    root.show_message("OUT OF RANGE")
+    root.update([mouse("move", 5, 5)])
+    assert root.status_text() == "OUT OF RANGE"
+    root.show_message("DONE", until_input=True)
+    root.update(key(pyxel.KEY_A))
+    assert root.status_text() == "LEFT"

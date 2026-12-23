@@ -2,13 +2,15 @@ from types import SimpleNamespace
 
 import pytest
 import pyxel
-from pyxel.builder import project, sample
-from pyxel.builder.parts.audio import Ruler
+from pyxel.builder import sample
+from pyxel.builder.colors import ART
+from pyxel.builder.parts.audio import METERS, Ruler, numbered_bars
 from pyxel.builder.parts.icons import CURSORS, ICONS
 from pyxel.builder.screens import build_screens
+from pyxel.builder.screens.arrangement import ArrangementDialog
 from pyxel.builder.screens.common import THEME
 from pyxel.builder.ui import ScrollBar, ToggleButton, Widget, raw_event
-from pyxel.builder.ui.drawing import Painter
+from pyxel.builder.ui.drawing import Painter, ink_box
 
 LEFT, RIGHT = pyxel.MOUSE_BUTTON_LEFT, pyxel.MOUSE_BUTTON_RIGHT
 
@@ -32,7 +34,6 @@ def make_tree():
         messages=[],
         jumps=[],
         project_name=sample.PROJECT,
-        default_tones=project.tone_values(),
     )
     app.jump = lambda name, label: app.jumps.append(name)
     app.go_back_from_import = lambda **kw: None
@@ -82,6 +83,19 @@ def test_matching_tool_outlines_follow_the_same_pixel_steps():
     assert ICONS["redo"] == [row[::-1] for row in ICONS["undo"]]
 
 
+def test_command_icons_follow_the_button_ink():
+    for name, rows in ICONS.items():
+        if not name.startswith(("tab_", "file_")):
+            assert set("".join(rows)) <= {".", "#"}, name
+
+
+def test_arrange_icons_share_one_size_so_their_labels_line_up():
+    _, app = make_tree()
+    dialog = ArrangementDialog(show(app, "music"))
+    assert {ink_box(tuple(b.icon)) for b in dialog.actions.values()} == {(0, 0, 13, 7)}
+    assert len({tuple(b.icon) for b in dialog.actions.values()}) == len(dialog.actions)
+
+
 def test_every_screen_lays_out_and_draws():
     root, app = make_tree()
     target = pyxel.Image(480, 360)
@@ -90,6 +104,33 @@ def test_every_screen_lays_out_and_draws():
         root.update([])
         root.draw(target)
         assert screen.status(), name
+
+
+def test_switching_banks_and_selections_keeps_shared_controls_in_place():
+    root, app = make_tree()
+    banks, graphics, transport = set(), set(), set()
+    for name in ("image", "tilemap", "sound", "music"):
+        screen = show(app, name)
+        root.update([])
+        banks.add((screen.index.screen_rect, screen.bank_button.screen_rect))
+        if name in ("image", "tilemap"):
+            for selection in (None, (0, 0, 1, 1)):
+                screen.view.selection = selection
+                root.update([])
+                assert screen.deselect_button.visible == bool(selection)
+                assert screen.tool_label.visible != bool(selection)
+                graphics.add(
+                    tuple(action.screen_rect for action in screen.actions.values())
+                )
+        else:
+            transport.add(
+                (
+                    screen.meter.screen_rect,
+                    screen.transport.screen_rect,
+                    screen.shelf.screen_rect,
+                )
+            )
+    assert len(banks) == len(graphics) == len(transport) == 1
 
 
 @pytest.mark.parametrize("name", ["sound", "music", "tilemap"])
@@ -111,7 +152,7 @@ def test_folding_makes_room_for_the_editor_and_reverses_the_arrow(name):
         x, y = button.screen_origin
         return {
             (i, j)
-            for i in range(2, button.width - 2)
+            for i in range(2, 18 if name == "sound" else button.width - 2)
             for j in range(2, button.height - 2)
             if target.pget(x + i, y + j) == THEME.ink
         }
@@ -133,7 +174,9 @@ def test_folding_makes_room_for_the_editor_and_reverses_the_arrow(name):
     check_frame(THEME.ink, THEME.face, THEME.shadow)
     pixels = arrow_pixels()
     # One pixel per column, with the tip and wings mirrored about the center.
-    cx, cy = button.width // 2, button.height // 2
+    if name == "sound":
+        assert button.text == "ALL KEYS" and button.width == 55
+    cx, cy = 11 if name == "sound" else button.width // 2, button.height // 2
     direction = -1 if name == "tilemap" else 1
     assert pixels == {(cx + dx, cy + direction * (2 - abs(dx))) for dx in range(-4, 5)}
     x, y = button.screen_origin
@@ -144,12 +187,40 @@ def test_folding_makes_room_for_the_editor_and_reverses_the_arrow(name):
     root.update([mouse("up", x + 7, y + 7)])
     assert panel.folded and not panel.body.visible and work.height > old_height
     assert button.icon == icon[::-1]
+    if name == "sound":
+        assert button.text == "BIG KEYS"
     for _ in range(THEME.flash_frames):
         root.update([])
     assert arrow_pixels() == {(i, button.height - 1 - j) for i, j in pixels}
     x, y = button.screen_origin
     root.update(click(x + 7, y + 7))
     assert not panel.folded and panel.body.visible and work.height == old_height
+
+
+@pytest.mark.parametrize("meter", ["4/4", "3/4", "6/8", "6/4"])
+@pytest.mark.parametrize("step", [0.25, 0.5, 1, 2])
+def test_bar_marks_leave_two_pixels_around_the_bar_numbers(meter, step):
+    ruler = Ruler(str, width=400, height=7, theme=THEME)
+    ruler.pitch, ruler.beats = 1, (step, METERS[meter])
+    frame = pyxel.Image(400, 7)
+    frame.cls(THEME.face)
+    ruler.draw(frame)
+    for x, bar in numbered_bars(0, 340, step * METERS[meter][1]):
+        assert frame.pget(x, 0) == THEME.muted
+        for i in range(x + 1, x + 4 + THEME.text_width(str(bar))):
+            assert all(frame.pget(i, y) != THEME.muted for y in range(7))
+
+
+# The number at 384 is cut off by the right edge, then by the left one.
+@pytest.mark.parametrize("scroll", [0, 387])
+def test_bar_marks_stay_where_a_number_does_not_fit(scroll):
+    ruler = Ruler(str, width=392, height=7, theme=THEME)
+    ruler.scroll_x, ruler.pitch, ruler.beats = scroll, 1, (1, METERS["4/4"])
+    frame = pyxel.Image(392, 7)
+    frame.cls(THEME.face)
+    ruler.draw(frame)
+    assert frame.pget(388 - scroll, 6) == THEME.muted
+    assert frame.pget(388 - scroll, 0) == THEME.face
 
 
 def test_time_ruler_never_shows_a_partial_number_or_overlays_the_end_flag():
@@ -282,19 +353,39 @@ def test_small_image_grid_keeps_an_internal_boundary(size, spacing):
     assert view.grid_spacing == spacing
 
 
-@pytest.mark.parametrize("name", ["image", "tilemap"])
+@pytest.mark.parametrize(
+    "name,flags", [("image", False), ("tilemap", False), ("tilemap", True)]
+)
 def test_tool_column_is_centered_between_frame_and_canvas_and_clicks_at_both_edges(
-    name,
+    name, flags
 ):
     root, app = make_tree()
     page = show(app, name)
     root.update([])
+    if flags:
+        page.flag_button.activate()
+        root.update([])
     group = next(w for w in walk(page) if hasattr(w, "tools"))
+    assert group.count == (12 if flags else 11)
+    assert [name for name, _, _ in group.tools[: group.count]] == [
+        "select",
+        "pencil",
+        "line",
+        "rectb",
+        "rect",
+        "circb",
+        "circ",
+        "bucket",
+        "replace",
+        "pick",
+        "hand",
+        *(["flag"] if flags else []),
+    ]
     x, y, width, _ = group.screen_rect
     left = x - page.screen_origin[0] - 1
     right = page.view.view.screen_origin[0] - (x + width)
     assert right <= left <= right + 1
-    for i, (tool, _, _) in enumerate(group.tools):
+    for i, (tool, _, _) in enumerate(group.tools[: group.count]):
         edge = x if i % 2 == 0 else x + width - 1
         root.update(click(edge, y + i * group.cell_height + group.cell_height // 2))
         assert page.view.tool == tool
@@ -315,15 +406,14 @@ def test_selection_enables_copy_and_cut_and_a_copy_enables_paste():
     root, app = make_tree()
     image = app.screens["image"]
     root.update([])
-    copy, cut, paste = (
-        with_hint(image.panel, hint)
-        for hint in ("COPY (CTRL+C)", "CUT (CTRL+X)", "PASTE (CTRL+V)")
-    )
+    copy, cut, paste = (image.actions[name] for name in ("copy", "cut", "paste"))
+    assert paste.hint_at(0, 0) == "PASTE (CTRL+V)"
     assert not copy.enabled and not cut.enabled and not paste.enabled
     image.view.selection = (0, 0, 8, 8)
     assert copy.enabled and cut.enabled and not paste.enabled
     copy.activate()
     assert paste.enabled
+    assert paste.hint_at(0, 0) == "PASTE 8X8 AT 0,0 (CTRL+V)  BACKGROUND IN 7 MAPS"
 
 
 def test_a_left_click_with_the_hand_tool_picks_nothing():
@@ -388,7 +478,8 @@ def test_the_tile_source_number_follows_the_tilemap():
 def test_the_tile_source_button_only_opens_the_image():
     _, app = make_tree()
     tilemap = app.screens["tilemap"]
-    with_hint(tilemap, "OPEN THE SOURCE TILE IN IMAGE").activate()
+    assert tilemap.source.hint() == "OPEN 2X2 AT 1,12 IN IMAGE 0 (ENTER)"
+    tilemap.source.activate()
     assert app.messages == [] and app.jumps == ["image"]
 
 
@@ -396,7 +487,7 @@ def test_the_palette_shows_the_colors_before_while_held():
     root, app = make_tree()
     palette = show(app, "palette")
     root.update([])
-    slot = sample.ART + palette.color
+    slot = ART + palette.color
     original = pyxel.colors[slot]
     palette.set_rgb(0x123456)
     x, y = with_hint(palette, "HOLD TO SEE THE COLORS THE FILE HAD").screen_origin
@@ -532,9 +623,9 @@ def test_a_held_piano_key_sounds_until_it_is_let_go():
     sound = show(app, "sound")
     root.update([])
     x, y = sound.keys.screen_origin
-    root.update([mouse("down", x + 2, y + 20)])
+    root.update([mouse("down", x + 13, y + 20)])
     assert pyxel.play_pos(3) is not None
-    root.update([mouse("up", x + 2, y + 20)])
+    root.update([mouse("up", x + 13, y + 20)])
     assert pyxel.play_pos(3) is None
 
 
@@ -566,6 +657,27 @@ def test_row_buttons_insert_and_advance_without_latching_a_style():
     assert list(data.effects) == [4, 0] and sound.rows["effect"].selection == (0, 0)
 
 
+def test_piano_labels_are_note_names_in_both_views(monkeypatch):
+    root, app = make_tree()
+    sound = show(app, "sound")
+    labels = []
+    text = Painter.text
+
+    def record(g, x, y, s, *args, **kw):
+        if g.origin == sound.keys.screen_origin:
+            labels.append(s)
+        text(g, x, y, s, *args, **kw)
+
+    monkeypatch.setattr(Painter, "text", record)
+    for folded in (False, True):
+        sound.shelf.folded = folded
+        root.update([])
+        labels.clear()
+        root.draw(pyxel.Image(480, 360))
+        first = 0 if folded else sound.first_octave
+        assert labels == [f"C{i}" for i in range(first, first + (5 if folded else 2))]
+
+
 def test_a_note_above_the_roll_shows_a_question_mark(monkeypatch):
     root, app = make_tree()
     sound = show(app, "sound")
@@ -585,7 +697,8 @@ def test_a_note_above_the_roll_shows_a_question_mark(monkeypatch):
     assert (sound.keys.screen_origin[1] - sound.roll.screen_origin[1], "?") in drawn
 
     drawn.clear()
-    sound.roll_view.scroll_to(0, sound.roll.row)
+    sound.roll_view.scroll_to(0, sound.roll_view.unit[1])
+    assert sound.roll_view.scroll_y > 0
     root.draw(pyxel.Image(480, 360))
     assert not any(text == "?" for _, text in drawn)
 
@@ -665,35 +778,3 @@ def test_play_unlatches_when_the_music_stops():
     pyxel.stop()
     root.update([])
     assert not music.transport.buttons["play"].latched
-
-
-def test_listening_to_a_tone_latches_play_until_it_stops():
-    root, app = make_tree()
-    tone = show(app, "tone")
-    tone.listen(33)
-    assert tone.transport.buttons["play"].latched
-    pyxel.stop()
-    root.update([])
-    assert not tone.transport.buttons["play"].latched
-
-
-def test_another_tone_starts_without_a_selection():
-    _, app = make_tree()
-    tone = app.screens["tone"]
-    tone.index.value = 0
-    tone.bars.selection = (len(pyxel.tones[0].wavetable) - 4,) * 2
-    tone.index.value = min(
-        range(len(pyxel.tones)), key=lambda k: len(pyxel.tones[k].wavetable)
-    )
-    assert tone.bars.selection is None
-    assert tone.status()
-
-
-def test_the_mode_shows_the_tone_without_changing_it():
-    _, app = make_tree()
-    tone = app.screens["tone"]
-    for k in range(len(pyxel.tones)):
-        tone.index.value = k
-        assert tone.mode.value == pyxel.tones[k].mode
-    assert tone.mode.format(len(tone.mode.options)) == "?"
-    assert app.messages == []

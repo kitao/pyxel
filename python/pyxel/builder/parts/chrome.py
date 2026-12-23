@@ -1,6 +1,7 @@
 # The frame of the Builder window and small parts shared by its screens.
 
 import pyxel
+from pyxel import pyxel_binding
 
 from .. import sample
 from ..ui import Button, Chip, Gap, Row, SplitButton, TabBar, Widget
@@ -8,10 +9,16 @@ from .icons import ICONS
 
 TRANSPORT_HINTS = {
     "play": "PLAY (SPACE)",
-    "playcur": "PLAY FROM THE CURSOR (SHIFT+SPACE)",
     "stop": "STOP (SPACE)",
     "loop": "LOOP (L)",
 }
+
+
+def clip_buttons(width):
+    return (
+        Button("<", width=width, repeat=True, hint="PREVIOUS CLIP"),
+        Button(">", width=width, repeat=True, hint="NEXT CLIP"),
+    )
 
 
 class TopBar(Widget):
@@ -32,6 +39,7 @@ class TopBar(Widget):
         self.save = SplitButton(
             ICONS["save"], (), hint="SAVE (CTRL+S)", menu_hint="SAVE AS"
         )
+        self.unsaved = False
         self.undo = icon_button("undo", "UNDO (CTRL+Z), HOLD TO REPEAT", repeat=True)
         self.redo = icon_button("redo", "REDO (CTRL+Y), HOLD TO REPEAT", repeat=True)
         self.left = self.add_child(
@@ -43,6 +51,8 @@ class TopBar(Widget):
             tab.text = tab.tab_name.upper()
 
         self.logo = pyxel.Image.from_image(str(sample.ASSETS / "pyxel_logo_38x16.png"))
+        self.previous, self.next = clip_buttons(self.theme.icon_width)
+        self.clips = self.add_child(Row(self.previous, self.next, visible=False))
         self.back = self.add_child(Chip(icon=ICONS["back"], visible=False))
 
     def preferred_size(self):
@@ -54,17 +64,23 @@ class TopBar(Widget):
     def layout(self):
         theme = self.theme
         m = theme.panel_gap
-        for row in (self.left, self.tabs, self.back):
+        for row in (self.left, self.tabs, self.clips, self.back):
             row.width, row.height = row.measure()
             row.y = theme.pad
         self.left.x = m
         self.tabs.x = (self.width - self.tabs.width) // 2
         self.back.x = self.width - m - self.back.width
+        self.clips.x = self.back.x - theme.gap - self.clips.width
 
     def on_draw(self, g):
         theme = self.theme
         g.rect(0, 0, self.width, self.height - 1, theme.face)
         g.hline(0, self.height - 1, self.width, theme.ink)
+        if self.unsaved:
+            gap = self.save.x + self.save.width
+            x = self.left.x + (gap + self.undo.x - theme.text_width("*")) // 2
+            y = self.left.y + (self.save.height - theme.text_height) // 2
+            g.text(x, y, "*", theme.ink)
         if not self.back.visible:
             right = self.width - theme.panel_gap - self.logo.width
             top = (self.height - 1 - self.logo.height) // 2
@@ -106,10 +122,17 @@ class StatusBar(Widget):
         y = 1 + (self.height - 1 - theme.text_height) // 2
         width = self.width - 2 * m
         right = self.status_text()
+        # Give feedback priority while keeping the editing context visible.
         reserve = (
-            min(theme.text_width(right) + theme.group_gap, width // 2) if right else 0
+            min(theme.text_width(right) + theme.group_gap, width * 3 // 4)
+            if right
+            else 0
         )
-        left = theme.fit_text(self.screen_status(), width - reserve)
+        left = self.screen_status()
+        # Keep the first field intact. Drop optional fields as units.
+        while "  " in left and theme.text_width(left) > width - reserve:
+            left = left.rsplit("  ", 1)[0].rstrip()
+        left = theme.fit_text(left, width - reserve)
         g.text(m, y, left, theme.ink)
         right = theme.fit_text(right, width - theme.text_width(left) - theme.group_gap)
         if right:
@@ -151,32 +174,58 @@ class Transport(Row):
 
     events = ("act",)
 
-    def __init__(self, *, with_cursor=True, **kw):
+    def __init__(self, *, cursor_hint=None, **kw):
         super().__init__(**kw)
         names = (
             ("play", "playcur", "stop", "loop")
-            if with_cursor
+            if cursor_hint is not None
             else ("play", "stop", "loop")
         )
         self.buttons = {}
         for name in names:
-            button = self.add_child(icon_button(name, TRANSPORT_HINTS[name]))
+            hint = cursor_hint if name == "playcur" else TRANSPORT_HINTS[name]
+            button = self.add_child(icon_button(name, hint))
             button.bind(click=lambda _, name=name: self.dispatch("act", name))
             self.buttons[name] = button
+        self.show(playing=False, looping=False)
 
-    def show(self, *, playing, looping):
-        self.buttons["play"].latched = playing
+    def show(self, *, playing, looping, in_song=False):
+        self.buttons["play"].hint = "PLAY" if playing else TRANSPORT_HINTS["play"]
+        self.buttons["stop"].hint = TRANSPORT_HINTS["stop"] if playing else "STOP"
+        self.buttons["stop"].enabled = playing
+        self.buttons["play"].latched = playing and not in_song
         self.buttons["loop"].latched = looping
 
-    # The button a key stands for, as the hints announce, or None
-    def key_action(self, e, playing):
+    def set_playable(self, duration, empty_hint):
+        for name in ("play", "playcur"):
+            button = self.buttons[name]
+            button.enabled = bool(duration)
+            button.disabled_hint = empty_hint
+
+    def toggle_loop(self, looping, *, playing, channel=None):
+        enabled = not looping
+        if playing and pyxel.channels:
+            pyxel_binding._set_playback_loop(enabled, channel)
+        return enabled
+
+    def shortcut(self, e, playing):
         if e.control or e.alt:
-            return None
+            return False
         if e.key == pyxel.KEY_SPACE:
-            if playing:
-                return "stop"
-            return "playcur" if e.shift and "playcur" in self.buttons else "play"
-        return "loop" if e.key == pyxel.KEY_L else None
+            name = "playcur" if e.shift and "playcur" in self.buttons else "play"
+            if playing and name == "play":
+                name = "stop"
+        elif e.key == pyxel.KEY_L:
+            name = "loop"
+        else:
+            return False
+        if not e.repeat:
+            button = self.buttons[name]
+            if button.enabled:
+                button.activate()
+            elif button.disabled_hint:
+                self.show_message(button.disabled_hint, until_input=True)
+        return True
 
 
 def icon_button(name, hint, **kw):
@@ -188,25 +237,31 @@ def source_button(name, hint):
     return Chip(name, icon=ICONS["source"], hint=hint, width=55)
 
 
-# Clipboard and transform buttons in the same order on both 2D screens.
-# Return the row's items and the buttons by name.
+# Keep the same groups and order wherever a selection can be edited.
+def clipboard_actions():
+    buttons = {
+        "copy": icon_button("copy", "COPY (CTRL+C)"),
+        "cut": icon_button("cut", "CUT (CTRL+X)"),
+        "paste": icon_button("paste", "PASTE (CTRL+V)", enabled=False),
+        "delete": icon_button("trash", "DELETE (DELETE)"),
+    }
+    return [
+        buttons["copy"],
+        buttons["cut"],
+        buttons["paste"],
+        Gap(),
+        buttons["delete"],
+    ], buttons
+
+
 def edit_actions():
-    names = [
-        ("copy", "COPY (CTRL+C)"),
-        ("cut", "CUT (CTRL+X)"),
-        ("paste", "PASTE (CTRL+V)"),
-        None,
+    items, buttons = clipboard_actions()
+    items.append(Gap())
+    for name, hint in (
         ("fliph", "FLIP HORIZONTALLY (H)"),
         ("flipv", "FLIP VERTICALLY (V)"),
         ("rotate", "ROTATE 90 (T)"),
-    ]
-    widgets = {}
-    items = []
-    for entry in names:
-        if entry is None:
-            items.append(Gap())
-            continue
-        name, hint = entry
-        widgets[name] = icon_button(name, hint)
-        items.append(widgets[name])
-    return items, widgets
+    ):
+        buttons[name] = icon_button(name, hint)
+        items.append(buttons[name])
+    return items, buttons

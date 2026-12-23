@@ -12,8 +12,9 @@ _CORNERS = {
 # receives it in on_draw(g) and passes it to its paint callbacks. The methods
 # mirror Pyxel's drawing functions, plus the shapes widgets share.
 class Painter:
-    def __init__(self, target, theme):
+    def __init__(self, target, theme, focus=None):
         self.target = target
+        self.focus = focus
         self.theme = theme
         self.origin = (0, 0)  # The widget's top left on the target
         self.clip_rect = (0, 0, target.width, target.height)
@@ -140,10 +141,14 @@ class Painter:
         self.vline(x, y + sl, h - 2 * sl, col)
         self.vline(x + w - 1, y + sr, h - 2 * sr, col)
 
-    # The rounded shape moved d px to the lower right, less the shape itself
-    def drop_shadow(self, x, y, w, h, r, col, d=1):
-        for dx, dy, length in _shadow_runs(w, h, r, d):
-            self.hline(x + dx, y + dy, length, col)
+    # Panels and menus share a 1 px shadow. Leave the two near corners clear.
+    def panel_frame(self, x, y, w, h):
+        shadow = self.theme.panel_shadow
+        if w > 2 and h > 2:
+            self.vline(x + w, y + 2, h - 2, shadow)
+            self.hline(x + 2, y + h, w - 2, shadow)
+            self.pset(x + w - 1, y + h - 1, shadow)
+        self.frame(x, y, w, h, self.theme.ink, self.theme.face)
 
     # A button body with a 1 px shadow below. latched (a toggle that is on)
     # sits flat without the shadow; down also moves the body into the shadow's
@@ -203,40 +208,3 @@ def ink_box(pattern):
         return 0, 0, 0, 0
     xs, ys = zip(*points)
     return min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
-
-
-# The pixels of a drop shadow as (x, y, length) rows, relative to the shape.
-# Only what lies below the top corner and right of the left one is kept, so no
-# pixel sticks to those corners.
-@lru_cache(maxsize=64)
-def _shadow_runs(w, h, r, d):
-    side = len(_CORNERS[r][1]) + 1
-    candidates = [
-        (px, py) for py in range(side + 1, h + d) for px in range(w - side, w + d)
-    ]
-    candidates += [
-        (px, py) for py in range(h - side, h + d) for px in range(side + 1, w - side)
-    ]
-    pixels = sorted(
-        (py, px)
-        for px, py in candidates
-        if _inside_shape(px, py, d, d, w, h, r)
-        and not _inside_shape(px, py, 0, 0, w, h, r)
-    )
-
-    runs = []
-    for py, px in pixels:
-        if runs and runs[-1][1] == py and runs[-1][0] + runs[-1][2] == px:
-            runs[-1][2] += 1
-        else:
-            runs.append([px, py, 1])
-    return tuple(tuple(run) for run in runs)
-
-
-def _inside_shape(px, py, x, y, w, h, r):
-    if not (x <= px < x + w and y <= py < y + h):
-        return False
-    edge, rows = _CORNERS[r]
-    j = min(py - y, y + h - 1 - py)
-    k = edge if j == 0 else (min(rows[j - 1][0]) if j <= len(rows) else 0)
-    return x + k <= px < x + w - k

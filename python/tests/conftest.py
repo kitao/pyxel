@@ -1,3 +1,4 @@
+import gc
 from pathlib import Path
 
 import pytest
@@ -43,6 +44,13 @@ def update_references(request):
 @pytest.fixture(scope="session", autouse=True)
 def init_pyxel():
     pyxel.init(160, 120, headless=True)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def collect_pyxel_cycles():
+    # Pytest releases the previous test's arguments after fixture teardown.
+    # Collect cycles holding thread-bound Pyxel objects before workers start.
+    gc.collect()
 
 
 @pytest.fixture(autouse=True)

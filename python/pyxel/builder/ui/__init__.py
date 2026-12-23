@@ -2,7 +2,6 @@
 # and calls update() and draw() on its root every frame, as with Cube nodes.
 # This package knows nothing of the tools built with it.
 
-from .animation import Animation, Sprite
 from .containers import (
     Dialog,
     DropDown,
@@ -34,7 +33,6 @@ from .theme import Theme
 from .widget import Widget
 
 __all__ = [
-    "Animation",
     "Button",
     "CellGrid",
     "CellState",
@@ -63,7 +61,6 @@ __all__ = [
     "ScrollView",
     "Slider",
     "SplitButton",
-    "Sprite",
     "TabBar",
     "TextField",
     "Theme",

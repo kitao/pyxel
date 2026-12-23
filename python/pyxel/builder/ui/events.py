@@ -11,6 +11,8 @@ class Pointer:
     button: int
     start_x: int
     start_y: int
+    frame: int  # When it was pressed
+    target: object  # What it was pressed on, whoever accepts it
     x: int = 0
     y: int = 0
     clicks: int = 1
@@ -53,6 +55,12 @@ class Event:
     @property
     def clicks(self):
         return self.pointer.clicks if self.pointer else 0
+
+    @property
+    def double_click(self):
+        # Each activation consumes a pair. The next press may already be
+        # over new content, for example after entering a folder.
+        return self.clicks > 0 and self.clicks % 2 == 0
 
     def at(self, widget):
         ox, oy = widget.screen_origin

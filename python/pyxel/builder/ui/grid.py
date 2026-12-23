@@ -17,8 +17,8 @@ class CellState(NamedTuple):
 # Cells in rows of columns, each painted by paint(g, index, x, y, w, h, state).
 # mode="select" picks: a press selects a cell and dragging across others
 # selects them (a touch selects on release, so it can pan instead).
-# mode="action" acts: a press activates the cell and holding repeats it. A
-# double click, Enter, or Space activates the selected cell. Only cells inside
+# mode="action" acts on mouse press, tap or hold. A touch may still
+# become a pan until it starts repeating. Only cells inside
 # the clip are painted, so a grid inside a ScrollView can be long.
 class CellGrid(Widget):
     # Variables:
@@ -62,10 +62,6 @@ class CellGrid(Widget):
             return self.rows
         return (self.count + self.columns - 1) // self.columns
 
-    @property
-    def yields_to_pan(self):
-        return self.mode == "select"
-
     def preferred_size(self):
         return self.columns * self.cell_width, self.row_count * self.cell_height
 
@@ -90,11 +86,16 @@ class CellGrid(Widget):
     def item_at(self, x, y):
         return self.cell_at(x, y)
 
+    def focus_hint(self):
+        return self._hint_for(self.selected)
+
     def hint_at(self, x, y):
-        index = self.cell_at(x, y)
-        if index is not None and self.cell_hint:
+        return self._hint_for(self.cell_at(x, y))
+
+    def _hint_for(self, index):
+        if self.cell_hint and index is not None and 0 <= index < self.count:
             return self.cell_hint(index)
-        return super().hint_at(x, y)
+        return super().focus_hint()
 
     def focus_rect(self):
         if self.selected is None:
@@ -105,8 +106,15 @@ class CellGrid(Widget):
         if index is not None:
             self.selected = index
 
+    # The cell that the first key press chooses
+    def first_choice(self):
+        return 0
+
     def activate(self, index):
         self.dispatch("activate", index)
+
+    def stop_repeat(self):
+        self._held_frames = -1
 
     # Event handlers
 
@@ -123,12 +131,14 @@ class CellGrid(Widget):
         index = self.cell_at(e.x, e.y)
         self._press = (e.pointer.id, self.selected, index)
         self._held_frames = 0
+        if e.device == "touch":
+            return True
         if self.mode == "action":
             if index is not None:
                 self.activate(index)
-        elif e.device != "touch":
+        else:
             self.select(index)
-            if e.clicks >= 2 and index is not None:
+            if e.double_click and index is not None:
                 self.activate(index)
         return True
 
@@ -138,19 +148,18 @@ class CellGrid(Widget):
             if self.mode == "select" and e.device != "touch":
                 self.select(index)
             elif self.mode == "action" and index != self._press[2]:
-                self._held_frames = -1  # Leaving the cell ends the repeat
+                self.stop_repeat()
         return True
 
     def on_pointer_up(self, e):
         if self._press and self._press[0] == e.pointer.id:
             index = self.cell_at(e.x, e.y)
-            if (
-                self.mode == "select"
-                and e.device == "touch"
-                and index == self._press[2]
-            ):
-                self.select(index)
-                if e.clicks >= 2 and index is not None:
+            if e.device == "touch" and index is not None and index == self._press[2]:
+                if self.mode == "select":
+                    self.select(index)
+                    if e.double_click:
+                        self.activate(index)
+                elif 0 <= self._held_frames < self.theme.hold_frames:
                     self.activate(index)
             self._press = None
         return True
@@ -171,15 +180,25 @@ class CellGrid(Widget):
         }
         if e.key in moves and self.count and not e.control:
             if self.selected is None:
-                self.select(0)
+                self.select(self.first_choice())
             else:
                 target = self.selected + moves[e.key]
-                self.select(max(0, min(self.count - 1, target)))
+                last_row = (self.count - 1) // self.columns
+                if self.selected // self.columns < last_row:
+                    target = min(target, self.count - 1)
+                if 0 <= target < self.count:
+                    self.select(target)
             self.scroll_into_view()
             return True
-        if e.key in ACTIVATE_KEYS and self.selected is not None and not e.control:
-            self.activate(self.selected)
-            return True
+        if e.key in ACTIVATE_KEYS and self.count and not e.control:
+            if self.selected is not None:
+                self.activate(self.selected)
+                return True
+            # Show which cell the next press will use.
+            if self.mode == "action":
+                self.select(self.first_choice())
+                self.scroll_into_view()
+                return True
         return False
 
     def on_update(self):
@@ -192,6 +211,8 @@ class CellGrid(Widget):
         theme = self.theme
         self._held_frames += 1
         held = self._held_frames - theme.hold_frames
+        if held == 0:
+            self.root._state().prevent_pan(self._press[0])
         if held >= 0 and held % theme.repeat_frames == 0:
             self.activate(index)
 
@@ -445,5 +466,5 @@ class ColorGrid(CellGrid):
         ink = theme.ink if state.enabled else theme.muted
         g.frame(x + edge, y + edge, size, size, ink, self.color(index), 1)
         if state.selected:
-            # A light ring hugging the chip reads on every color
+            g.frame(x + edge - 2, y + edge - 2, size + 4, size + 4, ink, None, 2)
             g.frame(x + edge - 1, y + edge - 1, size + 2, size + 2, theme.face, None, 2)

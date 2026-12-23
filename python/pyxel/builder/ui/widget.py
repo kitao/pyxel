@@ -32,6 +32,8 @@ class Widget(EventDispatcher):
     clips_children = False
     outset = (0, 0, 0, 0)  # Pixels drawn left, above, right, and below the box
     cursor = None
+    disabled_hint = ""  # Explain how to enable an unavailable control
+    text_input = False  # End text input when a command commits the entry
     cancels_edit = False  # This control dismisses an entry even if it is invalid
     mouse_buttons = (pyxel.MOUSE_BUTTON_LEFT,)
     pannable = False  # Scrolls its contents when a touch drags over them
@@ -204,6 +206,10 @@ class Widget(EventDispatcher):
     def focus_rect(self):
         return 0, 0, self.width, self.height
 
+    # The area outlined while focused, or None if the widget itself shows it
+    def focus_ring(self):
+        return self.focus_rect()
+
     def scroll_into_view(self):
         x, y, w, h = self.focus_rect()
         node = self
@@ -297,8 +303,8 @@ class Widget(EventDispatcher):
 
     # Status and drag sources
 
-    def show_message(self, text, frames=None):
-        self.root._state().message(text, frames)
+    def show_message(self, text, frames=None, *, until_input=False):
+        self.root._state().message(text, frames, until_input=until_input)
 
     # The status line's text: a focused entry's alert, a message, or the hover
     # hint
@@ -319,8 +325,14 @@ class Widget(EventDispatcher):
     def item_at(self, x, y):
         return self
 
-    def hint_at(self, x, y):
+    def focus_hint(self):
         return self.hint() if callable(self.hint) else self.hint
+
+    def hint_at(self, x, y):
+        return self.focus_hint()
+
+    def drag_hint(self, pointer):
+        return ""
 
     def cursor_at(self, x, y):
         return self.cursor
@@ -342,6 +354,13 @@ class Widget(EventDispatcher):
     def on_draw_over(self, g):
         pass
 
+    # The root draws the backdrop only below the foremost modal.
+    def on_draw_modal(self, g):
+        pass
+
+    def dialog_area(self):
+        return 0, 0, self.width, self.height
+
     # Process this frame's input and advance the tree under this root; events
     # replaces the host's input with a list of raw events, as tests do
     def update(self, events=None):
@@ -349,11 +368,11 @@ class Widget(EventDispatcher):
             raise ValueError("Only a root widget can be updated")
         self._state().update(events)
 
-    # Lay out and draw the tree under this root, then its popups
+    # Offscreen images include the widgets and popups but not the mouse.
     def draw(self, target=None):
         if self.parent is not None:
             raise ValueError("Only a root widget can be drawn")
-        self._state().draw(pyxel.screen if target is None else target)
+        self._state().draw(target)
 
     def _state(self):
         if self._root_state is None:
@@ -407,6 +426,21 @@ class Widget(EventDispatcher):
         if drawn:
             g.begin(ox, oy, own, alpha, theme)
             self.on_draw_over(g)
+            g.end()
+            if self is g.focus and (rect := self.focus_ring()):
+                self._draw_focus_ring(g, rect, inner)
+
+    def _draw_focus_ring(self, g, rect, inner):
+        # Outline the visible area, before its parent paints overlays.
+        # Clipping the outline itself can hide all four sides after scrolling.
+        ox, oy = g.origin
+        fx, fy, fw, fh = rect
+        x, y, w, h = intersect((ox + fx, oy + fy, fw, fh), inner)
+        if w and h:
+            frame = (x - 1, y - 1, w + 2, h + 2)
+            radius = 1 if self.parent and self.parent.clips_children else 2
+            g.begin(0, 0, frame, g.alpha, g.theme)
+            g.frame(*frame, g.theme.accent, None, radius)
             g.end()
 
     def _hit(self, x, y, ox, oy, clip):

@@ -9,7 +9,7 @@ from pyxel.builder.ui import raw_event
 def app(monkeypatch):
     colors = list(pyxel.colors)
     monkeypatch.setattr(pyxel, "init", lambda *args, **kw: None)
-    monkeypatch.setattr(sample, "load", sample.prepare_colors)
+    monkeypatch.setattr(sample, "load", lambda: None)
     app = builder_app.App()
     app.update([])
     yield app
@@ -57,6 +57,38 @@ def test_window_bars_center_their_ink_and_preserve_the_editing_area(app):
     assert margins(theme.panel_gap, 200, status.y + 1, app.height) == (1, 1)
     assert app.screens["image"].view.view.viewport.screen_rect[2:] == (256, 256)
     assert all(screen.height == 315 for screen in app.screens.values())
+
+
+def test_status_bar_keeps_the_result_visible_beside_a_long_selection(app):
+    status = app.status_bar
+    result = "CLIPPED TO 20X20  TILE 15,12 OUTSIDE IMAGE 1  FLAGS CHANGED IN 400 CELLS"
+    app.show_message(result)
+
+    def draw(left):
+        status.screen_status = lambda: left
+        frame = pyxel.Image(app.width, app.height)
+        app.draw(frame)
+        return frame
+
+    full = draw("TILEMAP 1   SELECTION 236,236  20X20 CELLS   TILE 15,12")
+    short = draw("TILEMAP 1")
+    start = app.width - app.theme.panel_gap - app.theme.text_width(result)
+    for y in range(status.y, app.height):
+        for x in range(start, app.width):
+            assert full.pget(x, y) == short.pget(x, y)
+
+
+def test_status_bar_drops_a_hint_that_would_be_cut_mid_sentence(app):
+    app.show_message("SAVE (CTRL+S)  " + "A" * 60 + ".pyxres")
+    full = pyxel.Image(app.width, app.height)
+    short = pyxel.Image(app.width, app.height)
+    app.status_bar.screen_status = lambda: (
+        "TILEMAP 0   PICK A TILE ON THE RIGHT TO DRAW"
+    )
+    app.draw(full)
+    app.status_bar.screen_status = lambda: "TILEMAP 0"
+    app.draw(short)
+    assert bytes(full.data_ptr()) == bytes(short.data_ptr())
 
 
 def test_tabs_cycle_through_the_four_editors(app):
@@ -143,7 +175,7 @@ def key(app, code, **mods):
     )
 
 
-@pytest.mark.parametrize("name", ["sound", "music", "tone"])
+@pytest.mark.parametrize("name", ["sound", "music"])
 def test_l_toggles_the_loop_as_its_hint_says(app, name):
     app.switch(name)
     screen = app.screens[name]
@@ -193,6 +225,267 @@ def test_piano_keys_audition_until_enter_inserts_and_advances(app, sound):
     assert sound.roll.caret == 3 and app.dirty
 
 
+@pytest.mark.parametrize("folded", [False, True])
+def test_piano_faces_seams_and_roll_cover_the_same_pitches(app, sound, folded):
+    sound.shelf.folded = folded
+    app.update([])
+    keys, roll, view = sound.keys, sound.roll, sound.roll_view
+    frame = pyxel.Image(app.width, app.height)
+    x, y = keys.screen_origin
+    x += 10  # Octave labels and gap
+    assert keys.width == 29 and view.viewport.screen_origin[0] == x + 19 + 2
+    rest_x, rest_y, rest_width, _ = sound.rest_label.screen_rect
+    assert rest_x + rest_width // 2 == x + 9
+    assert rest_y >= y + keys.height + 1
+    row = roll.row
+    assert (row, keys.height) == ((3, 180) if folded else (5, 120))
+
+    # Each octave consists of two mirror-symmetric groups of white keys,
+    # separated by the F/E seam. The last C ends on the frame itself.
+    span = row * 12
+    split = 21 if folded else 35
+    for first in [0] if folded else [3, 2, 1, 0]:
+        scroll = 0 if folded else (3 - first) * span
+        view.scroll_to(0, scroll)
+        app.update([])
+        app.draw(frame)
+        assert view.scroll_y == scroll
+        assert roll.height >= scroll + view.view_height
+        assert roll.at(2, scroll + keys.height + 1)[1] == -1
+        # The time grid reaches the lower frame through the empty rest row.
+        left, top, _, height = view.viewport.screen_rect
+        divider = top + 1 + keys.height
+        assert frame.pget(left + 2, divider) == app.theme.muted
+        assert rest_y + app.theme.text_height // 2 == (divider + top + height - 1) // 2
+        assert top + height - 1 - divider >= row + 3
+        for step, color in ((4, app.theme.muted), (16, app.theme.secondary)):
+            for dy in range(1, height - 1):
+                assert frame.pget(left + step * roll.pitch, top + dy) == color
+        for top in range(0, keys.height, span):
+            lines = [
+                [frame.pget(x + dx, y + top + dy) for dx in range(19)]
+                for dy in range(span)
+            ]
+            for group in (lines[:split], lines[split + 1 : -1]):
+                assert group == group[::-1]
+            assert lines[split][1:18] == [app.theme.muted] * 17
+            edge = app.theme.ink if top + span == keys.height else app.theme.muted
+            assert lines[-1] == [app.theme.ink] + [edge] * 17 + [app.theme.ink]
+            for dy, line in enumerate(lines):
+                note = 59 - (scroll + top + dy) // row
+                assert roll.at(2, scroll + top + dy + 1)[1] == note
+                black = note % 12 in (1, 3, 6, 8, 10)
+                offset = dy % row
+                for dx in range(1, 18):
+                    expected = note
+                    if black:
+                        if dx < 11:
+                            assert line[dx] == app.theme.ink
+                        else:
+                            expected += 1 if offset <= row // 2 else -1
+                            assert line[dx] == (
+                                app.theme.muted
+                                if offset == row // 2
+                                else app.theme.face
+                            )
+                    elif dy not in (split, span - 1):
+                        assert line[dx] == app.theme.face
+                    assert keys.note_at(10 + dx, top + dy) == expected
+        assert keys.note_at(13, keys.height - 1) == first * 12
+
+
+@pytest.mark.parametrize("zoom,pitch", [("1X", 4), ("2X", 8), ("4X", 16)])
+def test_chromatic_notes_fill_exactly_the_matching_key_rows(app, sound, zoom, pitch):
+    keys, view = sound.keys, sound.roll_view
+    frame = pyxel.Image(app.width, app.height)
+    sound.zoom.value = zoom
+    for folded, row, count in ((False, 5, 24), (True, 3, 60)):
+        sound.shelf.folded = folded
+        app.update([])
+        x, y = view.viewport.screen_origin
+        assert keys.screen_origin[1] == y + 1
+        for first in [0] if folded else [36, 24, 12, 0]:
+            for start in range(0, count, 24):
+                notes = list(reversed(range(first, first + count)))[start : start + 24]
+                sound.sound().notes[:] = notes
+                view.scroll_to(0, (60 - first - count) * row)
+                app.update([])
+                app.draw(frame)
+                for col, note in enumerate(notes):
+                    center = x + col * pitch + pitch // 2
+                    top = (start + col) * row
+                    pixels = [
+                        dy
+                        for dy in range(keys.height)
+                        if frame.pget(center, y + 1 + dy) == 8
+                    ]
+                    assert pixels == list(range(top, top + row))
+                    width = {4: 3, 8: 5 if folded else 7, 16: 7 if folded else 9}[pitch]
+                    inset = (pitch + 1 - width) // 2
+                    ink = [
+                        dx
+                        for dx in range(1, pitch)
+                        if frame.pget(x + col * pitch + dx, y + 1 + top) == 8
+                    ]
+                    assert ink == list(range(inset, inset + width))
+                    for dy in pixels:
+                        assert keys.note_at(13, dy) == note
+                        assert sound.roll.at(
+                            col * pitch + pitch // 2, view.scroll_y + 1 + dy
+                        ) == (col, note)
+
+
+@pytest.mark.parametrize("zoom", ["1X", "2X", "4X"])
+def test_pitches_outside_the_roll_are_distinct_from_rests(app, sound, zoom):
+    sound.sound().notes[:] = [24, 59, 0, -1]
+    sound.zoom.value = zoom
+    app.update([])
+    roll, view = sound.roll, sound.roll_view
+    view.scroll_to(0, 24 * roll.row)
+    app.update([])
+    frame = pyxel.Image(app.width, app.height)
+    app.draw(frame)
+    x, y = view.viewport.screen_origin
+    for step, edge, direction, actual, target in (
+        (1, 1, 1, "B4", "B2"),
+        (2, roll.pitch_height, -1, "C0", "C1"),
+    ):
+        center = step * roll.pitch + roll.pitch // 2
+        for depth, expected in enumerate(([], [0], [-1, 0, 1])):
+            assert [
+                dx
+                for dx in (-1, 0, 1)
+                if frame.pget(x + center + dx, y + edge + depth * direction)
+                == roll.theme.secondary
+            ] == expected
+        roll.tool = "select"
+        assert (
+            roll.hint_at(center, view.scroll_y + edge)
+            == f"STEP {step}  {actual}  DRAG TO SELECT"
+        )
+        roll.tool = "pencil"
+        assert f"{actual} TO {target}" in roll.hint_at(center, view.scroll_y + edge)
+        assert roll.at(center, view.scroll_y + edge) == (step, 35 if step == 1 else 12)
+    roll.tool = "select"
+    assert "REST" in roll.hint_at(3 * roll.pitch + 1, view.scroll_y + 1)
+
+
+def test_disabled_write_explains_its_prerequisite_without_inserting(app, sound):
+    x, y = sound.write_note.screen_origin
+    app.update([raw_event("pointer_move", x + 3, y + 3)])
+    assert not sound.write_note.enabled
+    assert app.status_text() == "CLICK A PIANO KEY FIRST"
+    for kind in ("pointer_down", "pointer_up"):
+        app.update([raw_event(kind, x + 3, y + 3, button=pyxel.MOUSE_BUTTON_LEFT)])
+    assert not sound.sound().notes and not app.dirty
+    app.update([raw_event("pointer_move", 0, 0)])
+    assert app.status_text() != "CLICK A PIANO KEY FIRST"
+
+
+def test_right_scrollbar_and_keyboard_play_the_same_two_octaves(app, sound):
+    keys, view = sound.keys, sound.roll_view
+    x, y = view.vbar.screen_origin
+    view.scroll_to(0, 0)
+    app.update(
+        [raw_event("pointer_down", x + 2, y + 3, button=pyxel.MOUSE_BUTTON_LEFT)]
+    )
+    for dy, low in [(0, 36), (26, 24), (52, 12), (78, 0)]:
+        app.update([raw_event("pointer_move", x + 2, y + 3 + dy)])
+        assert keys.note_at(13, 0) == low + 23
+        assert keys.note_at(13, keys.height - 1) == low
+        for offset, letter in enumerate("ZSXDCVGBHNJMQ2W3ER5T6Y7U"):
+            code = getattr(pyxel, "KEY_" + letter)
+            app.update([raw_event("key_down", key=code)])
+            assert keys.lit == sound.held_note() == low + offset
+            assert keys.note_at(13, (23 - offset) * 5 + 2) == low + offset
+            app.update([raw_event("key_up", key=code)])
+    app.update([raw_event("pointer_up", x + 2, y + 81, button=pyxel.MOUSE_BUTTON_LEFT)])
+    assert not sound.sound().notes and not app.dirty
+
+
+def test_scrolling_a_held_key_writes_the_pitch_now_under_the_pointer(app, sound):
+    keys = sound.keys
+    x, y = keys.screen_origin
+    app.update(
+        [raw_event("pointer_down", x + 13, y + 1, button=pyxel.MOUSE_BUTTON_LEFT)]
+    )
+    assert keys.held == 47
+    app.update([raw_event("wheel", x + 13, y + 1, dy=-1)])
+    assert keys.held == keys.lit == 35
+    key(app, pyxel.KEY_RETURN)
+    app.update([raw_event("pointer_up", x + 13, y + 1, button=pyxel.MOUSE_BUTTON_LEFT)])
+    assert list(sound.sound().notes) == [35]
+    app.update([raw_event("key_down", key=pyxel.KEY_Z)])
+    assert keys.lit == 12
+    app.update([raw_event("wheel", x + 13, y + 1, dy=1)])
+    assert keys.lit == 24
+    app.update([raw_event("key_up", key=pyxel.KEY_Z)])
+
+
+@pytest.mark.parametrize("note", [0, 59])
+def test_reopening_the_shelf_keeps_the_written_note_playable(app, sound, note):
+    sound.shelf.folded = True
+    app.update([])
+    x, y = sound.roll_view.viewport.screen_origin
+    app.update(
+        [
+            raw_event(
+                kind, x + 3, y + 2 + (59 - note) * 3, button=pyxel.MOUSE_BUTTON_LEFT
+            )
+            for kind in ("pointer_down", "pointer_up")
+        ]
+    )
+    assert list(sound.sound().notes) == [note]
+    sound.shelf.folded = False
+    app.update([])
+    code = pyxel.KEY_Z if note == 0 else pyxel.KEY_U
+    app.update([raw_event("key_down", key=code)])
+    assert sound.keys.lit == note
+    assert sound.keys.note_at(13, sound.keys.height - 2 if note == 0 else 1) == note
+    app.update([raw_event("key_up", key=code)])
+
+
+@pytest.mark.parametrize("device", ["mouse", "touch"])
+def test_slide_from_a_black_key_to_both_white_tips_and_write_the_held_note(
+    app, sound, device
+):
+    keys = sound.keys
+    sound.roll_view.scroll_to(0, 0)
+    app.update([])
+    x, y = keys.screen_origin
+    frame = pyxel.Image(app.width, app.height)
+
+    def point(kind, dx, dy):
+        app.update(
+            [
+                raw_event(
+                    "pointer_" + kind,
+                    x + dx,
+                    y + dy,
+                    device=device,
+                    button=pyxel.MOUSE_BUTTON_LEFT,
+                )
+            ]
+        )
+
+    # A#4 sits between B4 and A4. Its right edge leaves both white keys visible.
+    row = keys.key_length
+    for kind, dx, dy, note in (
+        ("down", 13, row, 58),
+        ("move", 25, row, 59),
+        ("move", 25, 2 * row - 1, 57),
+    ):
+        point(kind, dx, dy)
+        app.draw(frame)
+        assert keys.held == keys.lit == note
+        assert frame.pget(x + dx, y + dy) == app.theme.active
+        assert not sound.sound().notes
+    key(app, pyxel.KEY_RETURN)
+    point("up", 25, 2 * row - 1)
+    assert list(sound.sound().notes) == [57]
+    assert keys.held is None and keys.lit is None
+
+
 def test_folding_fits_every_pitch_and_rest_and_reopens_at_the_note(app, sound):
     view, roll = sound.roll_view, sound.roll
     before = view.scroll_y
@@ -203,7 +496,7 @@ def test_folding_fits_every_pitch_and_rest_and_reopens_at_the_note(app, sound):
         key_top = sound.keys.screen_origin[1]
         roll_top = roll.screen_origin[1]
         for y in range(60 * roll.row):
-            note = sound.keys.note_at(2, y)
+            note = sound.keys.note_at(13, y)
             assert roll.at(1, key_top + y - roll_top)[1] == note == 59 - y // roll.row
         for y in range(1, roll.row + 1):
             assert roll.at(1, view.view_height - 1 - y)[1] == -1
@@ -262,9 +555,9 @@ def test_sound_keyboard_selection_follows_the_current_caret_and_undo(app, sound)
     app.update([raw_event("key_down", key=pyxel.KEY_2)])
     key(app, pyxel.KEY_RETURN)
     app.update([raw_event("key_up", key=pyxel.KEY_2)])
-    assert list(source.notes) == [12, 37, 17, 19]
+    assert list(source.notes) == [12, 37, 37, 17, 19]
     assert list(source.volumes) == [4, 5] and list(source.tones) == [0, 1]
-    assert sound.roll.caret == 2 and sound.roll.selection is None
+    assert sound.roll.caret == 3 and sound.roll.selection is None
     key(app, pyxel.KEY_Z, control=True)
     assert list(source.notes) == [12, 14, 16, 17, 19]
     assert list(source.volumes) == [4, 5] and not app.dirty
@@ -272,7 +565,7 @@ def test_sound_keyboard_selection_follows_the_current_caret_and_undo(app, sound)
     key(app, pyxel.KEY_Y, control=True)
     key(app, pyxel.KEY_DELETE)
     key(app, pyxel.KEY_BACKSPACE)
-    assert list(source.notes) == [12, 19] and sound.roll.caret == 1
+    assert list(source.notes) == [12, 37, 19] and sound.roll.caret == 2
 
 
 def test_digit_keys_edit_volume_only_on_the_volume_row(app, sound):
@@ -321,7 +614,7 @@ def test_sound_rows_keep_the_same_step_and_frame_at_every_zoom(app, sound, pitch
         assert row.screen_origin == (x, top + 12 * i)
         assert row.height == 11
         expected = pyxel.Image(8 * pitch, 5)
-        expected.cls(app.theme.field)
+        expected.cls(app.theme.face)
         for step, symbol in enumerate(("TSPNTSPN", "01234567", "NSVFHQNS")[i]):
             expected.text(step * pitch + pitch // 2 - 1, 0, symbol, app.theme.ink)
         assert frame.pget(x, top + 12 * i + 5) == app.theme.ink
@@ -338,16 +631,64 @@ def test_sound_rows_keep_the_same_step_and_frame_at_every_zoom(app, sound, pitch
         assert f"STEP 7  {value}" in sound.status()
         app.draw(frame)
         top = row.screen_origin[1]
+        for other in rows:
+            face = app.theme.field if other is row else app.theme.face
+            assert frame.pget(x + 1, other.screen_origin[1] + 1) == face
+        for dy in range(1, 10):
+            assert frame.pget(x + 7 * pitch, top + dy) == app.theme.accent
+            assert frame.pget(x + 8 * pitch, top + dy) != app.theme.accent
+        row.selection = (7, 7)
+        app.draw(frame)
         for dx in range(pitch + 1):
             for dy in range(1, 10):
                 if dx in (0, pitch) or dy in (1, 9):
                     assert frame.pget(x + 7 * pitch + dx, top + dy) == app.theme.accent
         assert frame.pget(x + 8 * pitch + 1, top + 5) == app.theme.field
+        row.selection = None
     key(app, pyxel.KEY_RIGHT)
     assert rows[2].caret == 8
     app.draw(frame)
     assert frame.pget(x + 8 * pitch, top + 5) == app.theme.accent
-    assert frame.pget(x + 9 * pitch, top + 5) == app.theme.accent
+    assert frame.pget(x + 9 * pitch, top + 5) == app.theme.field
+
+
+@pytest.mark.parametrize("step", [0, 6, 16, 32])
+def test_the_insertion_mark_stands_out_without_hiding_letters(app, sound, step):
+    source = sound.sound()
+    source.notes[:] = [24] * 32
+    source.tones[:] = [0] * 32
+    app.update([])
+    theme, pitch = app.theme, sound.roll.pitch
+    plain, marked = (pyxel.Image(app.width, app.height) for _ in range(2))
+    row = sound.rows["tone"]
+    x, top = row.screen_origin
+    sound.roll.caret = None
+    app.draw(plain)
+
+    # A flag tells the pole in the roll from the bar lines it may cover.
+    sound.roll.caret = step
+    app.draw(marked)
+    left, roll_top = sound.roll_view.viewport.screen_origin
+    pole = left + step * pitch
+    for dy, width in ((1, 3), (2, 4), (3, 3)):
+        colors = [marked.pget(pole + dx, roll_top + dy) for dx in range(6)]
+        assert colors[: width + 1] == [theme.accent] + [theme.ink] * width
+        assert theme.ink not in colors[width + 1 :]
+
+    # The row marks the same boundary above and below its letters.
+    sound.roll.caret, row.caret = None, step
+    app.draw(marked)
+    pole = x + step * pitch
+    for dy, reach in ((1, 2), (2, 1), (8, 1), (9, 2)):
+        assert marked.pget(pole, top + dy) == theme.accent
+        assert marked.pget(pole + reach, top + dy) == theme.ink
+        assert marked.pget(pole + reach + 1, top + dy) == theme.field
+    for dx in range(1, 33 * pitch):
+        for dy in range(3, 8):
+            if x + dx != pole:
+                assert (marked.pget(x + dx, top + dy) == theme.ink) == (
+                    plain.pget(x + dx, top + dy) == theme.ink
+                )
 
 
 @pytest.mark.parametrize("scale", ["1X", "2X", "4X"])
@@ -373,14 +714,24 @@ def test_sound_step_boundaries_share_the_frame_at_every_zoom(app, sound, scale):
         assert frame.pget(x + 4 * pitch, y + 1) == app.theme.muted
         for row in sound.rows.values():
             top = row.screen_origin[1]
-            assert frame.pget(x + 1, top + 1) == app.theme.field
+            assert frame.pget(x + 1, top + 1) == app.theme.face
             assert frame.pget(x + 4 * pitch, top + 1) == app.theme.muted
 
     for column in (0, (w - 1) // pitch - 1):
         row = sound.rows["tone"]
+        row.selection = None
         row.caret = first + column
         app.draw(frame)
         top = row.screen_origin[1]
+        assert all(
+            frame.pget(x + column * pitch, top + j) == app.theme.accent
+            for j in range(1, 10)
+        )
+        end = (column + 1) * pitch
+        expected = app.theme.ink if end == w - 1 else app.theme.field
+        assert frame.pget(x + end, top + 5) == expected
+        row.selection = (row.caret, row.caret)
+        app.draw(frame)
         for dx in (column * pitch, (column + 1) * pitch):
             assert all(
                 frame.pget(x + dx, top + j) == app.theme.accent for j in range(1, 10)
@@ -533,7 +884,7 @@ def test_onscreen_piano_returns_from_volume_and_inserts_the_lit_note(app, sound)
     key(app, pyxel.KEY_DOWN)
     x, y = sound.keys.screen_origin
     app.update(
-        [raw_event("pointer_down", x + 2, y + 8, button=pyxel.MOUSE_BUTTON_LEFT)]
+        [raw_event("pointer_down", x + 13, y + 8, button=pyxel.MOUSE_BUTTON_LEFT)]
     )
     note = sound.keys.held
     assert note is not None and sound.keys.lit == note
@@ -541,13 +892,13 @@ def test_onscreen_piano_returns_from_volume_and_inserts_the_lit_note(app, sound)
     key(app, pyxel.KEY_RETURN)
     assert list(pyxel.sounds[0].notes) == [note]
 
-    app.update([raw_event("pointer_up", x + 2, y + 8, button=pyxel.MOUSE_BUTTON_LEFT)])
+    app.update([raw_event("pointer_up", x + 13, y + 8, button=pyxel.MOUSE_BUTTON_LEFT)])
     assert sound.keys.lit == 24
     app.update([raw_event("key_up", key=pyxel.KEY_Z)])
     assert sound.keys.lit is None
 
     app.update(
-        [raw_event("pointer_down", x + 2, y + 8, button=pyxel.MOUSE_BUTTON_LEFT)]
+        [raw_event("pointer_down", x + 13, y + 8, button=pyxel.MOUSE_BUTTON_LEFT)]
     )
     sound.index.value = 1
     key(app, pyxel.KEY_RETURN)
@@ -575,6 +926,25 @@ def test_keyboard_notes_appear_inside_the_roll_above_the_rest_row(
     view, roll = sound.roll_view, sound.roll
     y = (roll.top - pitch) * roll.row - view.scroll_y
     assert 0 <= y <= view.view_height - 2 * roll.row
+
+
+def test_canvas_status_distinguishes_the_resource_from_the_brush(canvases):
+    app = canvases
+    image = app.screens["image"]
+    image.resource.pset(2, 3, 5)
+    point(app, "move", 2, 3)
+    assert image.color != 5 and "PIXEL 2,3   COLOR 5" in image.status()
+    image.view.selection = (7, 0, 2, 8)
+    app.update([])
+    assert not image.tile_label.visible
+    assert "2X8 PX   2X1 TILES" in image.status()
+
+    app.switch("tilemap")
+    app.update([])
+    tilemap = app.screens["tilemap"]
+    tilemap.resource.pset(2, 3, (3, 1))
+    point(app, "move", 2, 3)
+    assert "CELL 2,3   TILE 3,1" in tilemap.status()
 
 
 def test_stroke_preview_cancel_and_history_follow_the_edited_bank(canvases):
@@ -645,16 +1015,31 @@ def test_overlapping_paste_and_rectangular_rotation_at_the_image_edge(canvases):
     point(app, "up", 30, 4)
     assert image.view.selection == (30, 4, 1, 1)
     image.actions["paste"].activate()
+    pasted = bytes(image.resource.data_ptr())
     key(app, pyxel.KEY_T)
-    assert image.view.selection == (30, 4, 2, 2)
+    assert "ROTATION NEEDS 3X2" in app.status_text()
+    assert bytes(image.resource.data_ptr()) == pasted
+    assert image.view.selection == (30, 4, 2, 3)
     assert [[image.resource.pget(x, y) for x in (30, 31)] for y in (4, 5, 6)] == [
-        [5, 3],
-        [6, 4],
-        [0, 0],
+        [1, 2],
+        [3, 4],
+        [5, 6],
     ]
     key(app, pyxel.KEY_Z, control=True)
-    assert image.view.selection == (30, 4, 2, 3)
-    assert image.resource.pget(31, 6) == 6
+    assert image.view.selection == (30, 4, 1, 1)
+    assert image.resource.pget(31, 6) == 0
+
+    image.view.selection = (29, 3, 2, 3)
+    key(app, pyxel.KEY_T)
+    assert image.view.selection == (29, 3, 3, 2)
+    assert [[image.resource.pget(x, y) for x in (29, 30, 31)] for y in (3, 4, 5)] == [
+        [5, 3, 1],
+        [6, 4, 2],
+        [0, 0, 0],
+    ]
+    key(app, pyxel.KEY_Z, control=True)
+    assert image.view.selection == (29, 3, 2, 3)
+    assert image.resource.pget(30, 5) == 6
 
 
 def test_multi_tile_stamp_fills_only_connected_cells_and_preserves_zero_tiles(canvases):
@@ -708,13 +1093,22 @@ def test_import_undo_from_the_canvas_keeps_other_banks_unsaved(canvases, tmp_pat
         page.destinations[page.current, i] = 1
     page.show_targets()
     page.ok.activate()
+    assert pyxel.images[1].pget(2, 3) == 8
+    app._state().modal.ok_button.activate()
     assert app.current == "image" and pyxel.images[1].pget(2, 3) == 0
     key(app, pyxel.KEY_Z, control=True)
     assert pyxel.images[1].pget(2, 3) == 8
     app.top_bar.redo.activate()
     assert pyxel.images[1].pget(2, 3) == 0
     app.top_bar.undo.activate()
+    assert pyxel.images[0].pget(2, 3) == 5 and pyxel.images[1].pget(2, 3) == 8
+    # The stroke on the replaced bank is still the most recent drawing.
     app.top_bar.undo.activate()
-    assert pyxel.images[0].pget(2, 3) == 0 and pyxel.images[1].pget(2, 3) == 8
+    assert pyxel.images[0].pget(2, 3) == 5 and pyxel.images[1].pget(2, 3) == 0
+    app.top_bar.undo.activate()
+    assert pyxel.images[0].pget(2, 3) == 0 and pyxel.images[1].pget(2, 3) == 0
+    assert not app.dirty
+    app.top_bar.redo.activate()
+    assert pyxel.images[0].pget(2, 3) == 5 and pyxel.images[1].pget(2, 3) == 0
     key(app, pyxel.KEY_N, control=True)
     assert app.changes_dialog.is_open and app.path == project

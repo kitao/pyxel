@@ -66,7 +66,37 @@ impl Image {
             .map_err(|_| format!("Failed to open file '{filename}'"))?
             .to_rgb8();
 
-        let mut colors = pyxel::colors();
+        Self::quantize(&file_image, &mut pyxel::colors(), include_colors)
+    }
+
+    // Builder needs the source alpha independently of all 256 color indices.
+    // Quantize against the artwork without installing it as the screen palette.
+    #[doc(hidden)]
+    pub fn load_for_builder(
+        filename: &str,
+        mut colors: Vec<Rgb24>,
+    ) -> Result<(RcImage, Vec<u8>), String> {
+        if !(1..=MAX_COLORS as usize).contains(&colors.len()) {
+            return Err(format!(
+                "Number of colors must be between 1 and {MAX_COLORS}"
+            ));
+        }
+        let source =
+            image::open(filename).map_err(|_| format!("Failed to open file '{filename}'"))?;
+        let alpha = if source.color().has_alpha() {
+            source.to_rgba8().pixels().map(|p| p[3]).collect()
+        } else {
+            Vec::new()
+        };
+        let image = Self::quantize(&source.into_rgb8(), &mut colors, false)?;
+        Ok((image, alpha))
+    }
+
+    fn quantize(
+        file_image: &image::RgbImage,
+        colors: &mut Vec<Rgb24>,
+        include_colors: bool,
+    ) -> Result<RcImage, String> {
         let (width, height) = file_image.dimensions();
         let rc = Self::try_new(width, height)?;
 

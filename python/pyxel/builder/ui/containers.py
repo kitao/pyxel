@@ -1,6 +1,7 @@
 import pyxel
 
 from .controls import ACTIVATE_KEYS, ENTER_KEYS, Button, Label
+from .drawing import ink_box
 from .icons import ICONS
 from .layout import Column, Fill, Gap, Row
 from .properties import Property
@@ -40,7 +41,7 @@ class Well(Widget):
         g.frame(0, 0, self.width, self.height, theme.ink, face)
 
 
-# Always present; an empty track means everything is in view, as on the
+# In a fixed view an empty track means everything is in view, as on the
 # Classic Macintosh. Drag the thumb, or press and hold the rail to page.
 class ScrollBar(Widget):
     # Variables:
@@ -183,7 +184,8 @@ class _Viewport(Widget):
     def __init__(self, view):
         super().__init__()
         self.view = view
-        self._pans = {}
+        self._pans = {}  # Each pointer and where it started from
+        self._pan_origin = 0, 0
 
     @property
     def mouse_buttons(self):
@@ -202,14 +204,19 @@ class _Viewport(Widget):
             child.width, child.height = view.content_width, view.content_height
 
     def reveal(self, x, y, w, h):
-        def place(start, size, shown, current):
+        def place(start, size, shown, current, unit):
             low, high = sorted((start, start + size - shown))
+            # Round toward the visible interval. Rounding to the nearest
+            # unit can otherwise leave part of the target outside the view.
+            first, last = -(-low // unit) * unit, high // unit * unit
+            if first <= last:
+                low, high = first, last
             return max(low, min(high, current))
 
         view = self.view
         view.scroll_to(
-            place(x, w, self.width, view.scroll_x),
-            place(y, h, self.height, view.scroll_y),
+            place(x, w, self.width, view.scroll_x, view.unit[0]),
+            place(y, h, self.height, view.scroll_y, view.unit[1]),
         )
 
     def can_pan(self, dx, dy):
@@ -226,7 +233,14 @@ class _Viewport(Widget):
             distance = max(abs(dx), abs(dy), 1)
             x += round(dx * self.theme.drag_distance / distance)
             y += round(dy * self.theme.drag_distance / distance)
-        self._pans[pointer.id] = (x, y, self.view.scroll_x, self.view.scroll_y)
+        self._restart_pans()
+        self._pans[pointer.id] = pointer, x, y
+
+    # Continue from here with the pointers that are down now
+    def _restart_pans(self):
+        for pid, (pointer, _, _) in self._pans.items():
+            self._pans[pid] = pointer, pointer.x, pointer.y
+        self._pan_origin = self.view.scroll_x, self.view.scroll_y
 
     def cursor_at(self, x, y):
         if self._pans:
@@ -243,19 +257,27 @@ class _Viewport(Widget):
         return False
 
     def on_pointer_move(self, e):
-        start = self._pans.get(e.pointer.id)
-        if start:
-            x, y, sx, sy = start
+        if e.pointer.id in self._pans:
+            _, x, y = self._pans[e.pointer.id]
             dx, dy = e.screen_x - x, e.screen_y - y
             if max(abs(dx), abs(dy)) >= self.theme.drag_distance:
                 e.pointer.data["moved"] = True
             if e.device == "touch" or e.pointer.data.get("moved"):
-                self.view.scroll_to(sx - dx, sy - dy)
+                self._pan()
         return True
+
+    # The view follows the middle of the pointers, so a pinch holds it still.
+    def _pan(self):
+        count = len(self._pans)
+        dx = sum(pointer.x - x for pointer, x, _ in self._pans.values())
+        dy = sum(pointer.y - y for pointer, _, y in self._pans.values())
+        x, y = self._pan_origin
+        self.view.scroll_to(x - round(dx / count), y - round(dy / count))
 
     def on_pointer_up(self, e):
         self.on_pointer_move(e)
         started = self._pans.pop(e.pointer.id, None)
+        self._restart_pans()
         if started and e.device == "mouse" and not e.pointer.data.get("moved"):
             # A button press that did not move is a click on the content
             view = self.view
@@ -265,6 +287,7 @@ class _Viewport(Widget):
 
     def on_pointer_cancel(self, e):
         self._pans.pop(e.pointer.id, None)
+        self._restart_pans()
         return True
 
     def on_wheel(self, e):
@@ -280,7 +303,8 @@ class _Viewport(Widget):
 # whenever the content can move. fit="x", "y", or "xy" lays the content out at
 # least as large as the view on those axes. A panning press that does not move
 # reports secondary_click in content pixels, so a right click can still pick or
-# open a menu.
+# open a menu. fit_cells centers a grid of whole units and includes only
+# the scrollbars needed to reach its content.
 class ScrollView(Widget):
     # Variables:
     #   scroll_x
@@ -304,14 +328,19 @@ class ScrollView(Widget):
         content_width=None,
         content_height=None,
         unit=(1, 1),
+        fit_cells=False,
         fit="",
+        placeholder=None,
         **kw,
     ):
         super().__init__(**kw)
         self.bars, self.framed, self.pan, self.face = bars, framed, pan, face
         self.fit = fit
+        # Returns (icon, text) while there is nothing in the view, else None
+        self.placeholder = placeholder
         self.fixed_content = (content_width, content_height)
         self.unit = unit
+        self.fit_cells = fit_cells
 
         self.viewport = self.add_child(_Viewport(self))
         self.vbar = self.add_child(ScrollBar(self, visible="v" in bars))
@@ -351,28 +380,55 @@ class ScrollView(Widget):
     def view_height(self):
         return self.viewport.height
 
+    @property
+    def bar_gap(self):
+        return self.theme.scroll_gap
+
     def preferred_size(self):
-        theme = self.theme
         edge = 2 if self.framed else 0
-        bar = theme.scroll_gap + theme.track
+        bar = self.bar_gap + self.theme.track
         width = self.content_width + edge + (bar if "v" in self.bars else 0)
         height = self.content_height + edge + (bar if "h" in self.bars else 0)
         return width, height
 
+    def _fit_cells(self, bar, edge):
+        width, height = self.width - 2 * edge, self.height - 2 * edge
+        cw, ch = self.content_width, self.content_height
+        # One scrollbar may leave too little room on the other axis.
+        horizontal = "h" in self.bars and cw > width
+        vertical = "v" in self.bars and ch > height
+        if horizontal or vertical:
+            horizontal = "h" in self.bars and cw > width - bar
+            vertical = "v" in self.bars and ch > height - bar
+        self.hbar.visible, self.vbar.visible = horizontal, vertical
+        if horizontal:
+            height -= bar
+        if vertical:
+            width -= bar
+
+        ux, uy = self.unit
+        w = min(cw, width - width % ux if width >= ux else width)
+        h = min(ch, height - height % uy if height >= uy else height)
+        return (width - w) // 2, (height - h) // 2, w + 2 * edge, h + 2 * edge
+
     def layout(self):
         theme = self.theme
-        bar = theme.scroll_gap + theme.track
-        well_w = self.width - (bar if "v" in self.bars else 0)
-        well_h = self.height - (bar if "h" in self.bars else 0)
+        bar = self.bar_gap + theme.track
         edge = 1 if self.framed else 0
-        self.well = (0, 0, well_w, well_h)
+        if self.fit_cells:
+            x, y, well_w, well_h = self._fit_cells(bar, edge)
+        else:
+            x = y = 0
+            well_w = self.width - (bar if "v" in self.bars else 0)
+            well_h = self.height - (bar if "h" in self.bars else 0)
+        self.well = (x, y, well_w, well_h)
 
         vp = self.viewport
-        vp.x, vp.y = edge, edge
+        vp.x, vp.y = x + edge, y + edge
         vp.width, vp.height = max(0, well_w - 2 * edge), max(0, well_h - 2 * edge)
-        self.vbar.x, self.vbar.y = self.width - theme.track, 0
+        self.vbar.x, self.vbar.y = x + well_w + self.bar_gap, y
         self.vbar.width, self.vbar.height = theme.track, well_h
-        self.hbar.x, self.hbar.y = 0, self.height - theme.track
+        self.hbar.x, self.hbar.y = x, y + well_h + self.bar_gap
         self.hbar.width, self.hbar.height = well_w, theme.track
         self.scroll_to(self.scroll_x, self.scroll_y)
 
@@ -405,14 +461,29 @@ class ScrollView(Widget):
                 self.scroll_to(self.scroll_x, self.scroll_y - e.dy * step)
         return old != (self.scroll_x, self.scroll_y)
 
-    # While a drag inside runs past an edge, move one unit toward the pointer.
-    # x and y are in the view's local pixels.
-    def edge_scroll(self, x, y):
-        ux, uy = self.unit
-        vp = self.viewport
-        dx = -ux if x < vp.x else ux if x >= vp.x + vp.width else 0
-        dy = -uy if y < vp.y else uy if y >= vp.y + vp.height else 0
-        self.scroll_to(self.scroll_x + dx, self.scroll_y + dy)
+    # Clamp a captured pointer to visible content. Advance at most once per
+    # frame, independently of how often the device sends motion events.
+    def restore_drag_scroll(self, pointer):
+        if "scroll_origin" in pointer.data:
+            self.scroll_to(*pointer.data.pop("scroll_origin"))
+
+    def drag_position(self, pointer, *, scroll=False, horizontal=False):
+        ox, oy = self.viewport.screen_origin
+        x, y = pointer.x - ox, pointer.y - oy
+        w, h = self.view_width, self.view_height
+        if scroll:
+            ux, uy = self.unit
+            dx = -ux if x < 0 else ux if x >= w else 0
+            dy = -uy if y < 0 else uy if y >= h else 0
+            if horizontal:
+                dy = 0
+            if dx or dy:
+                pointer.data.setdefault("scroll_origin", (self.scroll_x, self.scroll_y))
+                self.scroll_to(self.scroll_x + dx, self.scroll_y + dy)
+        return (
+            self.scroll_x + max(0, min(w - 1, x)),
+            self.scroll_y + max(0, min(h - 1, y)),
+        )
 
     # Drawing
 
@@ -420,8 +491,40 @@ class ScrollView(Widget):
         if self.framed:
             theme = self.theme
             face = theme.muted if self.face is None else self.face
-            _, _, w, h = self.well
-            g.frame(0, 0, w, h, theme.ink, face)
+            g.frame(*self.well, theme.ink, face)
+
+    def on_draw_over(self, g):
+        if self.placeholder is None:
+            return
+        state = self.root._state()
+        if state.modal is not None and state.layer_of(self) is not state.modal:
+            return
+        # The card makes way for the pointer that comes to fill the view.
+        points = [(p.x, p.y) for p in state.pointers.values()]
+        if state.mouse:
+            points.append(state.mouse)
+        x, y, w, h = self.viewport.screen_rect
+        if any(x <= px < x + w and y <= py < y + h for px, py in points):
+            return
+        content = self.placeholder()
+        if content is None:
+            return
+        theme = self.theme
+        icon, text = content
+        icon_width = ink_box(tuple(icon))[2]
+        inset = icon_width + theme.pad
+        width = inset + theme.text_width(text) + 2 * theme.group_gap
+        height = theme.control_height + 2 * theme.pad
+        # Small content leaves an empty margin that cannot be filled.
+        w, h = min(w, self.content_width), min(h, self.content_height)
+        if width > w or height > h:
+            return
+        left = self.viewport.x + (w - width) // 2
+        top = self.viewport.y + (h - height) // 2
+        g.panel_frame(left, top, width, height)
+        left += theme.group_gap
+        g.icon_in(left, top, icon_width, height, icon, theme.ink, theme.face)
+        g.text(left + inset, top + (height - theme.text_height) // 2, text, theme.ink)
 
 
 # A framed area with an optional header and footer row. The header holds the
@@ -437,6 +540,7 @@ class Panel(Widget):
     #   none
 
     kind = "panel"
+    outset = (0, 0, 1, 1)
     folded = Property(False)
     title = Property("")
 
@@ -449,13 +553,12 @@ class Panel(Widget):
         footer=(),
         fold_direction=None,
         folded=False,
-        floating=False,
         **kw,
     ):
         super().__init__(**kw)
         if fold_direction not in (None, "up", "down"):
             raise ValueError("fold_direction must be 'up', 'down' or None")
-        self.fold_direction, self.floating = fold_direction, floating
+        self.fold_direction = fold_direction
         self.title = title
         self.folded = folded
 
@@ -487,15 +590,6 @@ class Panel(Widget):
     @grow.setter
     def grow(self, value):
         self._grow = value
-
-    @property
-    def shadow_distance(self):
-        return 2 if self.floating else 1
-
-    @property
-    def outset(self):
-        d = self.shadow_distance
-        return (0, 0, d, d)
 
     # Panels are spaced panel_gap apart, which already allows for the shadow
     def air_below(self):
@@ -562,10 +656,7 @@ class Panel(Widget):
 
     def on_draw(self, g):
         theme = self.theme
-        g.drop_shadow(
-            0, 0, self.width, self.height, 1, theme.panel_shadow, self.shadow_distance
-        )
-        g.frame(0, 0, self.width, self.height, theme.ink, theme.face, 1)
+        g.panel_frame(0, 0, self.width, self.height)
         if self.header and not self.folded:
             g.hline(1, theme.header_height - 1, self.width - 2, theme.muted)
 
@@ -651,13 +742,27 @@ class MenuItem(Button):
             self.text
         ) + 2 * self.theme.pad, self.theme.line_height(self.text) + 4
 
+    def focus_ring(self):
+        return None
+
+    # Event handlers
+
+    def on_pointer_hover(self, e):
+        state = self.root._state()
+        if not state.keyboard and state.layer_of(self) is state.scope:
+            self.request_focus()
+
+    # Drawing
+
     def on_draw(self, g):
         theme = self.theme
         if self.selected:
             g.rect(0, 0, self.width, self.height, theme.ink)
-        elif self.hovered or self.pressed or self.focused:
+        elif self.pressed or self.focused:
             g.rect(0, 0, self.width, self.height, theme.selection)
         ink = theme.face if self.selected else theme.ink
+        if not self.enabled:
+            ink = theme.muted
         g.text(
             theme.pad,
             (self.height - theme.text_height) // 2,
@@ -687,7 +792,7 @@ class Menu(Popup):
         self.items = self.children
 
     def initial_focus(self):
-        selected = next((c for c in self.items if c.selected), None)
+        selected = next((c for c in self.items if c.selected and c.enabled), None)
         if selected is not None:
             selected.scroll_into_view()
         return selected
@@ -735,12 +840,16 @@ class Menu(Popup):
     def on_key_down(self, e):
         if e.key not in (pyxel.KEY_UP, pyxel.KEY_DOWN):
             return False
-        items = self.items
+        items = [item for item in self.items if item.enabled]
         if not items:
             return True
         state = self.root._state()
-        index = items.index(state.focus) if state.focus in items else -1
         step = 1 if e.key == pyxel.KEY_DOWN else -1
+        index = (
+            items.index(state.focus)
+            if state.focus in items
+            else (-1 if step > 0 else 0)
+        )
         state.keyboard = True
         state.set_focus(items[(index + step) % len(items)])
         return True
@@ -748,9 +857,7 @@ class Menu(Popup):
     # Drawing
 
     def on_draw(self, g):
-        theme = self.theme
-        g.drop_shadow(0, 0, self.width, self.height, 1, theme.shadow)
-        g.frame(0, 0, self.width, self.height, theme.ink, theme.face, 1)
+        g.panel_frame(0, 0, self.width, self.height)
 
 
 # Choose one of a few values from a list that opens on press. commit reports a
@@ -810,7 +917,7 @@ class DropDown(Button):
         opened = self.menu is not None and self.menu.is_open
         if not self.enabled:
             g.frame(0, 0, self.width, self.height, theme.muted, theme.face, 2)
-            ink = theme.muted
+            ink = theme.secondary
         else:
             face = theme.ink if opened else theme.face
             g.raised(0, 0, self.width, self.height, face, latched=opened)
@@ -819,7 +926,7 @@ class DropDown(Button):
         text = theme.fit_text(
             self.format(self.value), self.width - theme.pad - 12, middle=True
         )
-        g.arrow_down(self.width - 9, 6, ink)
+        g.arrow_down(self.width - 9, 6, ink if self.enabled else theme.muted)
         g.clip(1 + theme.pad, 1, self.width - theme.pad - 12, self.height - 2)
         g.text(1 + theme.pad, (self.height - theme.text_height) // 2, text, ink)
 
@@ -937,14 +1044,16 @@ class Dialog(Popup):
                 title,
                 body,
                 footer=[Fill(), self.cancel_button, self.ok_button],
-                floating=True,
                 width=width,
                 height=height,
             )
         )
 
     def accept(self):
-        if self.ok_enabled and self.root._state().commit_focus():
+        state = self.root._state()
+        if self.ok_enabled and state.commit_focus():
+            # Closing cancels captured pointers. Keep the accepted preview.
+            state.finish_drags()
             self.close()
             self.dispatch("accept")
 
@@ -975,9 +1084,9 @@ class Dialog(Popup):
         panel = self.panel
         panel.width, panel.height = panel.measure()
         self.width, self.height = panel.width, panel.height
-        root = self.parent
-        self.x = (root.width - self.width) // 2
-        self.y = (root.height - self.height) // 2
+        x, y, w, h = self.parent.dialog_area()
+        self.x = x + (w - self.width) // 2
+        self.y = y + (h - self.height) // 2
         panel.x = panel.y = 0
 
     def on_key_down(self, e):
