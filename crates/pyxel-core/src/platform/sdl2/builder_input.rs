@@ -124,7 +124,8 @@ impl PlatformSdl2 {
                     }
                     SDL_MOUSEWHEEL if event.wheel.which != u32::MAX => {
                         input.kind = "wheel";
-                        let sign = if event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED {
+                        let direction = event.wheel.direction as SDL_MouseWheelDirection;
+                        let sign = if direction == SDL_MOUSEWHEEL_FLIPPED {
                             -1
                         } else {
                             1

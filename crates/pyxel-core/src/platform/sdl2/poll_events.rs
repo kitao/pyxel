@@ -447,7 +447,7 @@ mod tests {
                         (second, false, 0, 0),
                     ] {
                         let mut event: SDL_Event = unsafe { zeroed() };
-                        event.key.type_ = if pressed { SDL_KEYDOWN } else { SDL_KEYUP };
+                        event.key.type_ = if pressed { SDL_KEYDOWN } else { SDL_KEYUP } as Uint32;
                         event.key.keysym.sym = key as SDL_Keycode;
                         event.key.keysym.mod_ = modifiers as u16;
                         event.key.repeat = repeat;
@@ -592,7 +592,7 @@ mod tests {
 
         for index in [third_index, -1] {
             let mut event: SDL_Event = unsafe { zeroed() };
-            event.cdevice.type_ = SDL_CONTROLLERDEVICEADDED;
+            event.cdevice.type_ = SDL_CONTROLLERDEVICEADDED as Uint32;
             event.cdevice.which = index;
             assert_eq!(unsafe { SDL_PushEvent(&raw mut event) }, 1);
         }
