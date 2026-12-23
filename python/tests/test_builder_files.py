@@ -409,29 +409,29 @@ def test_backspace_in_the_file_list_returns_to_the_previous_folder(app, tmp_path
     assert picker.view.scroll_y > 0
 
 
-def test_save_copy_keeps_a_changed_palette_and_blocks_the_original_name(app, tmp_path):
+def test_save_copy_takes_the_palette_and_blocks_the_original_name(app, tmp_path):
     path = tmp_path / "art.pyxres"
     app._save_to(path, None)
-    before = path.read_bytes()
-    app.project.colors[12] = 0x123456
-    app.screens["sound"].insert(28)
     companion = path.with_suffix(".pyxpal")
-    companion.write_text("fedcba\n")
+    companion.write_text("123456\n" * 16)
+    app.open_project(path)
+    app.screens["sound"].insert(28)
+    path.write_bytes(b"external")
     app.save()
-    assert popup(app).panel.body.children[0].text == str(companion)
+    assert popup(app).panel.body.children[0].text == str(path)
     assert "SAVED " not in app.status_text()
     popup(app).ok_button.activate()
     picker = popup(app)
     picker.listing.request_focus()
     picker.listing.activate(picker.entries.index(path))
     assert popup(app) is picker and picker.problem.visible
-    assert app.dirty and companion.read_text() == "fedcba\n"
+    assert app.dirty and path.read_bytes() == b"external"
     picker.filename.request_focus()
     app.update([raw_event("text", text="copy")])
     picker.ok_button.activate()
     assert app.path == tmp_path / "copy.pyxres" and not app.dirty
-    assert "123456" in app.path.with_suffix(".pyxpal").read_text()
-    assert path.read_bytes() == before and companion.read_text() == "fedcba\n"
+    assert app.path.with_suffix(".pyxpal").read_text() == companion.read_text()
+    assert path.read_bytes() == b"external"
 
 
 def test_save_as_names_both_files_before_replacing_them(app, tmp_path):
@@ -694,27 +694,31 @@ def test_new_save_as_open_and_save_follow_the_actual_project(app, tmp_path):
     dialog.listing.activate(dialog.entries.index(path))
     assert app.path == path and pyxel.images[0].pget(5, 7) == 12
     assert app.project.colors[12] == 0x123456
-    app.project.colors[12] = 0x432100
+    app.screens["sound"].insert(28)
     app.top_bar.save.dispatch("click")
-    assert path.with_suffix(".pyxpal").read_text().splitlines()[12] == "432100"
+    assert not app.dirty
     shortcut(app, pyxel.KEY_S, shift=True)
     app.update([raw_event("text", text="copy")])
     popup(app).ok_button.activate()
     assert app.path == folder / "copy.pyxres" and path.is_file()
+    copied = app.path.with_suffix(".pyxpal").read_text()
+    assert copied == path.with_suffix(".pyxpal").read_text()
 
 
 @pytest.mark.parametrize("companion", [False, True])
 def test_failed_save_and_cancelled_replacement_preserve_the_project(
     app, tmp_path, monkeypatch, companion
 ):
-    source = tmp_path / "before.pyxres"
+    source, target = tmp_path / "before.pyxres", tmp_path / "target.pyxres"
     sound = app.screens["sound"]
     if companion:
         app.project.colors[12] = 0x123456
     app._save_to(source, None)
+    target.write_bytes(b"other")
+    if companion:
+        target.with_suffix(".pyxpal").write_text("abcdef\n")
     files = {path: path.read_bytes() for path in tmp_path.iterdir()}
-    assert len(files) == 1 + companion
-    app.project.colors[12] = 0x765432
+    assert len(files) == 2 * (1 + companion)
     sound.insert(28)
     shortcut(app, pyxel.KEY_N)
     popup(app).cancel_button.activate()
@@ -722,18 +726,21 @@ def test_failed_save_and_cancelled_replacement_preserve_the_project(
     replace = Path.replace
 
     def fail_resource(path, destination):
-        if destination == source:
+        if destination == target:
             raise OSError("cannot replace resource")
         return replace(path, destination)
 
     monkeypatch.setattr(Path, "replace", fail_resource)
-    shortcut(app, pyxel.KEY_S)
+    app._save_to(target, None)
     assert app.save_error and app.dirty and app.path == source
     assert {path: path.read_bytes() for path in tmp_path.iterdir()} == files
     popup(app).ok_button.activate()
     monkeypatch.setattr(Path, "replace", replace)
-    shortcut(app, pyxel.KEY_S)
-    assert not app.save_error and not app.dirty and sound.can_undo
+    app._save_to(target, None)
+    assert app.path == target and not app.save_error and not app.dirty
+    assert sound.can_undo
+    if companion:
+        assert "123456" in target.with_suffix(".pyxpal").read_text()
 
 
 def test_open_failure_and_save_point_survive_undo(app, tmp_path):
@@ -754,14 +761,14 @@ def test_open_failure_and_save_point_survive_undo(app, tmp_path):
 
 def test_saving_over_a_project_preserves_each_files_permissions(app, tmp_path):
     path = tmp_path / "private.pyxres"
-    app.project.colors[12] = 0x123456
-    app._save_to(path, None)
     palette = path.with_suffix(".pyxpal")
+    path.write_bytes(b"original")
+    palette.write_text("abcdef\n")
     path.chmod(0o600)
     palette.chmod(0o640)
     modes = [S_IMODE(p.stat().st_mode) for p in (path, palette)]
     app.project.colors[12] = 0x654321
-    app.save()
+    app._save_to(path, None)
     assert [S_IMODE(p.stat().st_mode) for p in (path, palette)] == modes
     assert "654321" in palette.read_text()
 
@@ -901,11 +908,19 @@ def test_saving_keeps_read_only_files_and_links(app, tmp_path):
     link = tmp_path / "game.pyxres"
     link.symlink_to(target)
     app.open_project(link)
-    app.project.colors[12] = 0x654321
+    before = target.read_bytes()
     app.screens["sound"].insert(28)
     app.save()
-    assert link.is_symlink() and not app.dirty
-    assert "654321" in link.with_suffix(".pyxpal").read_text()
+    assert link.is_symlink() and not app.dirty and target.read_bytes() != before
+
+    palette = target.with_suffix(".pyxpal")
+    palette.write_text("abcdef\n")
+    other = tmp_path / "other.pyxres"
+    other.with_suffix(".pyxpal").symlink_to(palette)
+    app.project.colors[12] = 0x654321
+    app._save_to(other, None)
+    assert other.with_suffix(".pyxpal").is_symlink()
+    assert "654321" in palette.read_text()
 
 
 def test_multiple_files_open_only_the_marked_entries(app, tmp_path):
@@ -2132,49 +2147,41 @@ def test_visiting_source_preserves_import_order(app, tmp_path, from_source):
     assert pyxel.images[1].pget(0, 0) == 12 and app.dirty
 
 
-def test_same_name_save_as_shows_changed_palette(app, tmp_path):
+def test_same_name_save_as_leaves_the_palette_out(app, tmp_path):
     path = tmp_path / "art.pyxres"
     palette = path.with_suffix(".pyxpal")
     app.project.colors[12] = 0x123456
     app._save_to(path, None)
-    before = palette.read_bytes()
-    app.project.colors[12] = 0x654321
+    palette.write_text("abcdef\n")
     app.screens["sound"].insert(28)
     app.save(save_as=True)
     picker = popup(app)
     picker.ok_button.activate()
     dialog = popup(app)
-    assert [label.text for label in dialog.panel.body.children] == [
-        str(path),
-        str(palette),
-    ]
+    assert [label.text for label in dialog.panel.body.children] == [str(path)]
     dialog.cancel_button.activate()
-    assert popup(app) is picker and palette.read_bytes() == before
+    assert popup(app) is picker and app.dirty
     picker.ok_button.activate()
     popup(app).ok_button.activate()
-    assert not app.dirty and palette.read_bytes() != before
+    assert not app.dirty and palette.read_text() == "abcdef\n"
 
 
-@pytest.mark.parametrize("suffix", [".pyxres", ".pyxpal"])
-def test_save_as_catches_changed_files_through_aliases(app, tmp_path, suffix):
+def test_save_as_catches_a_changed_project_through_an_alias(app, tmp_path):
     path = tmp_path / "art.pyxres"
     alias = tmp_path / "alias.pyxres"
-    app.project.colors[12] = 0x123456
     app._save_to(path, None)
-    app.project.colors[12] = 0x654321
     app.screens["sound"].insert(28)
-    target = path.with_suffix(suffix)
     try:
-        alias.with_suffix(suffix).symlink_to(target)
+        alias.symlink_to(path)
     except OSError:
         pytest.skip("symlinks unavailable")
-    target.write_bytes(b"external")
+    path.write_bytes(b"external")
     app.save(save_as=True)
     picker = popup(app)
     app.update([raw_event("text", text=alias.name)])
     picker.ok_button.activate()
     assert popup(app) is picker and picker.problem.visible
-    assert app.dirty and target.read_bytes() == b"external"
+    assert app.dirty and path.read_bytes() == b"external"
 
 
 @pytest.mark.parametrize("second", ["image", "sound"])

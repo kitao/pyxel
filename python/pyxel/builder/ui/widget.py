@@ -13,7 +13,6 @@ class Widget(EventDispatcher):
     #   visible
     #   enabled
     #   hint
-    #   opacity
     #   offset_x
     #   offset_y
     #
@@ -23,7 +22,6 @@ class Widget(EventDispatcher):
     visible = Property(True)
     enabled = Property(True)
     hint = Property("")  # Text, or a function giving it
-    opacity = Property(1.0)  # 0-1, multiplied by ancestors and applied as dither
     offset_x = Property(0)  # Drawn displacement that layout leaves alone
     offset_y = Property(0)
 
@@ -391,9 +389,8 @@ class Widget(EventDispatcher):
 
     # Painting and hit testing
 
-    def _paint(self, g, ox, oy, clip, alpha=1.0, theme=None):
-        alpha *= self.opacity
-        if not self.visible or alpha <= 0:
+    def _paint(self, g, ox, oy, clip, theme=None):
+        if not self.visible:
             return
         theme = self._theme or theme or DEFAULT_THEME
         ox, oy = ox + round(self.offset_x), oy + round(self.offset_y)
@@ -410,7 +407,7 @@ class Widget(EventDispatcher):
 
         drawn = own[2] > 0 and own[3] > 0
         if drawn:
-            g.begin(ox, oy, own, alpha, theme)
+            g.begin(ox, oy, own, theme)
             self.on_draw(g)
             g.end()
 
@@ -419,12 +416,10 @@ class Widget(EventDispatcher):
         if child_clip[2] and child_clip[3]:
             dx, dy = self.content_offset()
             for child in self._children:
-                child._paint(
-                    g, ox + dx + child.x, oy + dy + child.y, child_clip, alpha, theme
-                )
+                child._paint(g, ox + dx + child.x, oy + dy + child.y, child_clip, theme)
 
         if drawn:
-            g.begin(ox, oy, own, alpha, theme)
+            g.begin(ox, oy, own, theme)
             self.on_draw_over(g)
             g.end()
             if self is g.focus and (rect := self.focus_ring()):
@@ -439,7 +434,7 @@ class Widget(EventDispatcher):
         if w and h:
             frame = (x - 1, y - 1, w + 2, h + 2)
             radius = 1 if self.parent and self.parent.clips_children else 2
-            g.begin(0, 0, frame, g.alpha, g.theme)
+            g.begin(0, 0, frame, g.theme)
             g.frame(*frame, g.theme.accent, None, radius)
             g.end()
 

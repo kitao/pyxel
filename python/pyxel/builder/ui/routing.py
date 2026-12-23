@@ -908,20 +908,20 @@ class RootState:
         full = (0, 0, target.width, target.height)
         target.camera()
 
-        root._paint(g, root.x, root.y, full, 1.0, theme)
+        root._paint(g, root.x, root.y, full, theme)
         modal = self.modal
         for layer in self.layers:
             popup = layer.popup
             if popup is modal:
-                g.begin(root.x, root.y, full, 1.0, theme)
+                g.begin(root.x, root.y, full, theme)
                 root.on_draw_modal(g)
                 g.end()
-            popup._paint(g, root.x + popup.x, root.y + popup.y, full, 1.0, theme)
+            popup._paint(g, root.x + popup.x, root.y + popup.y, full, theme)
 
         for pid, drag in self.drags.items():
             pointer = self.pointers.get(pid)
             if drag.active and drag.paint and pointer:
-                g.begin(0, 0, full, 1.0, theme)
+                g.begin(0, 0, full, theme)
                 drag.paint(g, pointer.x, pointer.y)
                 g.end()
 

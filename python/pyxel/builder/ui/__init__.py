@@ -19,15 +19,13 @@ from .controls import (
     Chip,
     HoldButton,
     Label,
-    Link,
     NumberField,
-    Slider,
     TextField,
     ToggleButton,
 )
 from .events import Event, Pointer, raw_event
 from .grid import CellGrid, CellState, ColorGrid, TabBar, ToolGroup, Tray
-from .layout import Column, Fill, Gap, Overlay, Row
+from .layout import Column, Fill, Gap, Row
 from .properties import EventDispatcher, Property, sync
 from .theme import Theme
 from .widget import Widget
@@ -48,10 +46,8 @@ __all__ = [
     "Gap",
     "HoldButton",
     "Label",
-    "Link",
     "Menu",
     "NumberField",
-    "Overlay",
     "Panel",
     "Pointer",
     "Popup",
@@ -59,7 +55,6 @@ __all__ = [
     "Row",
     "ScrollBar",
     "ScrollView",
-    "Slider",
     "SplitButton",
     "TabBar",
     "TextField",

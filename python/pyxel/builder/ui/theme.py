@@ -14,7 +14,6 @@ TEXTS = {
     "down": "Down",
     "invalid": "Enter {needed}, Esc to cancel",
     "invalid_text": "Esc to cancel",
-    "hex": "{chars} hex digits",
     "between": "{min}-{max}",
     "at_least": "{min} or more",
     "at_most": "{max} or less",
@@ -32,7 +31,6 @@ class Theme:
     face: int = 7
     muted: int = 13  # Disabled ink, dividers, and the inside of wells
     field: int = 10
-    field_line: int = 9  # Lines dividing a field, such as its steps
     selection: int = 6
     accent: int = 12
     alert: int = 8  # An entry that cannot be confirmed

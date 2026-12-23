@@ -1,5 +1,3 @@
-import math
-
 import pyxel
 
 from .drawing import ink_box
@@ -297,37 +295,6 @@ class CheckBox(Button):
             )
 
 
-class Link(Button):
-    # Variables:
-    #   text
-    #   color
-    #
-    # Events:
-    #   click
-
-    kind = "label"
-    color = Property(None)
-    outset = (0, 0, 0, 0)
-
-    def __init__(self, text="", *, color=None, **kw):
-        super().__init__(text, **kw)
-        self.color = color
-
-    def preferred_size(self):
-        theme = self.theme
-        return theme.text_width(self.text), theme.control_height
-
-    def on_draw(self, g):
-        theme = self.theme
-        if not self.enabled:
-            color = theme.muted
-        elif self.hovered or self.pressed:
-            color = theme.accent
-        else:
-            color = theme.ink if self.color is None else self.color
-        g.text(0, (self.height - theme.text_height) // 2, self.text, color)
-
-
 # A one-line entry. A press starts editing with everything selected. Enter or
 # Tab confirms, Esc cancels; Esc on an entry left as it was goes on to close
 # the popup it is in. An entry that does not parse stays red and is not
@@ -346,10 +313,10 @@ class TextField(Widget):
     text_input = True
     outset = (1, 1, 1, 1)
 
-    def __init__(self, value="", *, chars=8, allowed=None, upper=False, **kw):
+    def __init__(self, value="", *, chars=8, allowed=None, **kw):
         super().__init__(**kw)
         self.value = value
-        self.chars, self.allowed, self.upper = chars, allowed, upper
+        self.chars, self.allowed = chars, allowed
         self.draft = None
         self.caret = 0
         self.fresh = False  # The whole draft is selected and typing replaces it
@@ -419,8 +386,6 @@ class TextField(Widget):
 
     def insert(self, text):
         self.begin_edit()
-        if self.upper:
-            text = text.upper()
         if self.allowed is not None:
             text = "".join(ch for ch in text if ch in self.allowed)
         if not text:
@@ -546,9 +511,8 @@ class TextField(Widget):
             g.rectb(-1, -1, width + 2, self.height + 2, theme.alert)
 
 
-# A number entry: kind is "int", "hex" (exactly chars digits), or "float". With
-# stepper=True, Classic Macintosh little arrows step by 1 (10 with Shift),
-# repeating while held, and the wheel steps while not editing.
+# A number entry. With stepper=True, Classic Macintosh little arrows step by 1
+# (10 with Shift), repeating while held, and the wheel steps while not editing.
 class NumberField(TextField):
     # Variables:
     #   value
@@ -563,21 +527,16 @@ class NumberField(TextField):
         chars=3,
         min=None,
         max=None,
-        kind="int",
-        decimals=2,
         stepper=False,
         **kw,
     ):
-        if stepper and (kind != "int" or min is None or max is None):
-            raise ValueError("stepper requires kind 'int' with min and max")
-        allowed = {"hex": "0123456789ABCDEFabcdef", "float": "0123456789."}.get(
-            kind, "0123456789"
-        )
-        if kind != "hex" and (min is None or min < 0):
+        if stepper and (min is None or max is None):
+            raise ValueError("stepper requires min and max")
+        allowed = "0123456789"
+        if min is None or min < 0:
             allowed += "-"
 
-        super().__init__(value, chars=chars, allowed=allowed, upper=kind == "hex", **kw)
-        self.number_kind, self.decimals = kind, decimals
+        super().__init__(value, chars=chars, allowed=allowed, **kw)
         self.min, self.max = min, max
         self.stepper = stepper
         self.step_size = 1
@@ -595,29 +554,11 @@ class NumberField(TextField):
     def format(self, value):
         if not self._in_range(value):
             return "?"
-        if self.number_kind == "hex":
-            text = f"{value:0{self.chars}X}"
-        elif self.number_kind == "float":
-            text = f"{value:.{self.decimals}f}"
-        else:
-            text = str(value)
+        text = str(value)
         return text if len(text) <= self.chars else "?"
 
     def parse(self, text):
-        try:
-            if self.number_kind == "hex":
-                if len(text) != self.chars:
-                    raise ValueError(text)
-                value = int(text, 16)
-            elif self.number_kind == "float":
-                value = float(text)
-                if not math.isfinite(value):
-                    raise ValueError(text)
-            else:
-                value = int(text)
-        except ValueError:
-            raise ValueError(text) from None
-
+        value = int(text)
         if not self._in_range(value):
             raise ValueError(text)
         return value
@@ -629,10 +570,8 @@ class NumberField(TextField):
 
     def invalid_hint(self):
         theme = self.theme
-        values = {"chars": self.chars, "min": self.min, "max": self.max}
-        if self.number_kind == "hex":
-            key = "hex"
-        elif self.min is not None and self.max is not None:
+        values = {"min": self.min, "max": self.max}
+        if self.min is not None and self.max is not None:
             key = "between"
         elif self.min is not None:
             key = "at_least"
@@ -746,7 +685,7 @@ class NumberField(TextField):
     # Drawing
 
     def right_aligned(self):
-        return self.number_kind != "hex"
+        return True
 
     def on_draw(self, g):
         super().on_draw(g)
@@ -776,119 +715,6 @@ class NumberField(TextField):
             else:
                 g.hline(cx - 1, top + 2, 3, ink)
                 g.pset(cx, top + 3, ink)
-
-
-# Drag the thumb or press the track to set an integer value.
-class Slider(Widget):
-    # Variables:
-    #   value
-    #
-    # Events:
-    #   commit (value)
-
-    events = ("commit",)
-    value = Property(0)
-    focusable = True
-    cursor = "hand"
-    yields_to_pan = False
-
-    def __init__(self, value=0, *, min=0, max=1, **kw):
-        super().__init__(**kw)
-        self.min, self.max = min, max
-        self.value = value
-        self._drag = None
-
-    @property
-    def dragging(self):
-        return self._drag is not None
-
-    def preferred_size(self):
-        return 63, self.theme.control_height
-
-    def cursor_at(self, x, y):
-        return "grab" if self._drag else self.cursor
-
-    def finish_drag(self):
-        if self._drag is None:
-            return False
-        start = self._drag[2]
-        self._drag = None
-        if self.value != start:
-            self.dispatch("commit", self.value)
-        return True
-
-    def cancel_drag(self):
-        if self._drag is not None:
-            self.value = self._drag[2]
-            self._drag = None
-
-    # Helpers
-
-    def _thumb_x(self, value):
-        span = max(1, self.max - self.min)
-        return int((self.width - 5) * (value - self.min) / span)
-
-    def _value_at(self, x):
-        span = max(1, self.max - self.min)
-        value = self.min + round(x * span / max(1, self.width - 5))
-        return max(self.min, min(self.max, value))
-
-    # Event handlers
-
-    def on_pointer_down(self, e):
-        if self._drag is not None:
-            return True
-        thumb = self._thumb_x(self.value)
-        on_thumb = thumb <= e.x < thumb + 5
-
-        # Holding the thumb keeps the value until it moves; a press on the
-        # track centers the thumb under the pointer
-        grip = e.x - thumb if on_thumb else 2
-        self._drag = (e.pointer.id, grip, self.value, e.x if on_thumb else None)
-        self.request_focus()
-        self.on_pointer_move(e)
-        return True
-
-    def on_pointer_move(self, e):
-        if self._drag and self._drag[0] == e.pointer.id:
-            _, grip, start, start_x = self._drag
-            self.value = start if e.x == start_x else self._value_at(e.x - grip)
-        return True
-
-    def on_pointer_up(self, e):
-        if self._drag and self._drag[0] == e.pointer.id:
-            self.on_pointer_move(e)
-            self.finish_drag()
-        return True
-
-    def on_pointer_cancel(self, e):
-        if self._drag and self._drag[0] == e.pointer.id:
-            self.cancel_drag()
-        return True
-
-    def on_key_down(self, e):
-        delta = {
-            pyxel.KEY_LEFT: -1,
-            pyxel.KEY_DOWN: -1,
-            pyxel.KEY_RIGHT: 1,
-            pyxel.KEY_UP: 1,
-        }.get(e.key)
-        if delta is None:
-            return False
-        value = max(self.min, min(self.max, self.value + delta))
-        if value != self.value:
-            self.value = value
-            self.dispatch("commit", value)
-        return True
-
-    # Drawing
-
-    def on_draw(self, g):
-        theme = self.theme
-        ink = theme.ink if self.enabled else theme.muted
-        g.hline(0, 7, self.width, ink)
-        x = self._thumb_x(self.value)
-        g.frame(x, 2, 5, 11, ink, ink)
 
 
 # A named place, such as a file or the way back: an icon, then the name.

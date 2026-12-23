@@ -43,19 +43,16 @@ class Project:
         self.saved_resource = None
         self.omitted = set(omitted)
         self.colors = list(pyxel.colors) if path else list(pyxel.DEFAULT_COLORS)
-        self.saved_colors = self.colors.copy()
-        self.companion = palette_bytes(path) if path else None
+        self.has_palette = bool(path) and path.with_suffix(".pyxpal").exists()
 
     def writes_palette(self, path, current):
-        if self.colors != self.saved_colors:
-            return True
-        # Leave an unchanged palette to the external palette editor, including
-        # when Save As names the same companion through a different path.
+        # Leave the palette to the external palette editor, including when Save As
+        # names the same companion through a different path.
         companion = path.with_suffix(".pyxpal")
         if current and _same_file(companion, current.with_suffix(".pyxpal")):
             return False
         return (
-            self.companion is not None
+            self.has_palette
             or companion.exists()
             or self.colors != list(pyxel.DEFAULT_COLORS)
         )
@@ -67,24 +64,9 @@ class Project:
         return {p: (p.resolve(), _resource_digest(p)) for p in paths if p.is_file()}
 
     def conflict(self, path, current):
-        if _same_file(path, current) and _resource_digest(path) != self.saved_resource:
-            return path
-        companion = path.with_suffix(".pyxpal")
-        if (
-            current
-            and self.colors != self.saved_colors
-            and _same_file(companion, current.with_suffix(".pyxpal"))
-            and palette_bytes(path) != self.companion
-        ):
-            return companion
-        return None
-
-
-def palette_bytes(path):
-    try:
-        return path.with_suffix(".pyxpal").read_bytes()
-    except FileNotFoundError:
-        return None
+        return (
+            _same_file(path, current) and _resource_digest(path) != self.saved_resource
+        )
 
 
 @contextmanager
@@ -125,7 +107,6 @@ def open_project(path, *, create=False):
 
 def save_project(path, project, *, current):
     companion = path.with_suffix(".pyxpal")
-    palette = project.colors
     targets = project.overwrite_targets(path, current) if path != current else None
     write_palette = project.writes_palette(path, current)
     # Once a section has been written, clearing it must write an empty bank.
@@ -175,7 +156,7 @@ def save_project(path, project, *, current):
         old = None
         if write_palette:
             staged_palette = staged(palette_target)
-            data = "".join(f"{color:06x}\n" for color in palette).encode("ascii")
+            data = "".join(f"{color:06x}\n" for color in project.colors).encode("ascii")
             staged_palette.write_bytes(data)
             if palette_target.exists():
                 old = staged_palette.with_name("previous-palette")
@@ -183,8 +164,8 @@ def save_project(path, project, *, current):
                 copymode(palette_target, staged_palette)
 
         # Serialization can take long enough for another writer to intervene.
-        if conflict := project.conflict(path, current):
-            raise ResourceChangedError(conflict)
+        if project.conflict(path, current):
+            raise ResourceChangedError(path)
         if targets is not None:
             latest = project.overwrite_targets(path, current)
             for dest in (path, companion):
@@ -208,6 +189,4 @@ def save_project(path, project, *, current):
             window._savePyxelFile(str(companion))
     project.saved_resource = digest
     project.omitted = omitted
-    project.saved_colors = palette.copy()
-    if write_palette:
-        project.companion = data
+    project.has_palette |= write_palette

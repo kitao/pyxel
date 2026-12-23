@@ -166,23 +166,3 @@ class Column(_Box):
         if "panel" in (previous.kind, child.kind):
             return theme.panel_gap
         return theme.row_gap + previous.air_below()
-
-
-class Overlay(Widget):
-    # Variables:
-    #   none
-    #
-    # Events:
-    #   none
-
-    def preferred_size(self):
-        sizes = [child.measure() for child in self.children if child.visible]
-        return (
-            max((s[0] for s in sizes), default=0),
-            max((s[1] for s in sizes), default=0),
-        )
-
-    def layout(self):
-        for child in self.children:
-            child.x = child.y = 0
-            child.width, child.height = self.width, self.height

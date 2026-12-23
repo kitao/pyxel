@@ -15,7 +15,6 @@ from pyxel.builder.ui import (
     Property,
     Row,
     ScrollView,
-    Slider,
     Widget,
     raw_event,
     sync,
@@ -599,7 +598,6 @@ def test_up_and_down_stay_in_their_column_at_the_edges_of_a_grid():
 
 def test_a_number_wider_than_its_field_shows_a_question_mark():
     assert NumberField(1234, chars=3).format(1234) == "?"
-    assert NumberField(0x1FF, chars=2, kind="hex").format(0x1FF) == "?"
 
 
 # Popups
@@ -795,22 +793,6 @@ def test_arrow_keys_in_an_empty_menu_do_nothing():
     menu.open(anchor)
     root.update(key(pyxel.KEY_DOWN))
     assert menu.is_open
-
-
-# Controls
-
-
-def test_pressing_the_slider_thumb_keeps_the_value_until_it_moves():
-    slider = Slider(100, min=0, max=255, width=100)
-    commits = []
-    slider.bind(commit=lambda _, value: commits.append(value))
-    root = tree(slider)
-    thumb = int(95 * 100 / 255)
-    for grip in range(5):
-        root.update(click(thumb + grip, 7))
-    assert slider.value == 100 and commits == []
-    root.update(click(80, 7))
-    assert slider.value == 209 and commits == [209]  # The thumb centered at 80
 
 
 # Drag and drop

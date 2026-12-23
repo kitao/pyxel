@@ -18,15 +18,12 @@ class Painter:
         self.theme = theme
         self.origin = (0, 0)  # The widget's top left on the target
         self.clip_rect = (0, 0, target.width, target.height)
-        self.alpha = 1.0
 
-    def begin(self, ox, oy, clip, alpha, theme):
+    def begin(self, ox, oy, clip, theme):
         self.origin = (ox, oy)
         self.clip_rect = clip
-        self.alpha = alpha
         self.theme = theme
         self.target.clip(*clip)
-        self.target.dither(alpha)
 
     def end(self):
         self.target.pal()
@@ -85,7 +82,7 @@ class Painter:
             self.target.pal(col1, col2)
 
     def dither(self, alpha):
-        self.target.dither(alpha * self.alpha)
+        self.target.dither(alpha)
 
     # Narrow the clip for the rest of this widget's drawing
     def clip(self, x, y, w, h):

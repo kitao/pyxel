@@ -368,10 +368,6 @@ class ScrollView(Widget):
             height = self.content.measure()[1] if self.content else 0
         return max(height, self.view_height) if "y" in self.fit else height
 
-    def set_content_size(self, width, height):
-        self.fixed_content = (width, height)
-        self.scroll_to(self.scroll_x, self.scroll_y)
-
     @property
     def view_width(self):
         return self.viewport.width
