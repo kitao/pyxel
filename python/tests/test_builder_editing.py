@@ -5,7 +5,6 @@ import pytest
 import pyxel
 from pyxel.builder import sample
 from pyxel.builder.app import App
-from pyxel.builder.colors import ART
 from pyxel.builder.parts.audio import (
     NOTE_COLOR,
     TICK_SECONDS,
@@ -866,23 +865,6 @@ def test_sound_touch_hand_and_rest_leave_attributes_in_place(app):
     assert list(sound.sound().tones) == [0, 1]
     app.step_history(False)
     assert sound.sound().notes[30] == 24 and not app.dirty
-
-
-def test_palette_clipboard_and_before_preserve_black_and_history(app):
-    app.switch("palette")
-    page = app.screens["palette"]
-    page.set_rgb(0)
-    page.copy()
-    page.select(6)
-    previous = page.rgb()
-    page.paste.activate()
-    page.show_before(True)
-    assert pyxel.colors[ART + 6] == page.originals[6]
-    app.switch("sound")
-    assert pyxel.colors[ART + 6] == 0
-    app.switch("palette")
-    app.top_bar.undo.activate()
-    assert page.rgb() == previous
 
 
 def test_temporary_flags_alone_require_a_choice_to_end_the_session(app, monkeypatch):

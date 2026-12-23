@@ -4,7 +4,7 @@ from pyxel.builder import sample
 from pyxel.builder.app import App
 from pyxel.builder.colors import ART
 from pyxel.builder.screens import build_screens
-from pyxel.builder.ui import Link, ScrollView, ToolGroup, raw_event
+from pyxel.builder.ui import ToolGroup, raw_event
 
 
 @pytest.fixture
@@ -1418,13 +1418,13 @@ def test_shift_drags_replace_the_preview_with_the_final_line_or_square(app, tool
     assert bytes(image.resource.data_ptr()) == original
 
 
-def test_touch_panning_does_not_pick_and_palette_sliders_preview_until_commit(app):
-    app.switch("palette")
+def test_touch_panning_with_the_picker_does_not_pick(app):
     app.update([])
-    page = app.screens["palette"]
+    page = app.screens["image"]
     view = page.view
-    page.select(15)
+    page.palette.selected = 15
     pyxel.images[0].cls(4)
+    view.tool = "pick"
     vp = view.view.viewport
     view.view.scroll_to(32, 32)
     pointer(app, vp, "down", 10, 10, touch=True)
@@ -1433,43 +1433,7 @@ def test_touch_panning_does_not_pick_and_palette_sliders_preview_until_commit(ap
     pointer(app, vp, "up", 56, 56, touch=True)
     assert page.color == 15 and view.view.scroll_x == 0
     click(app, vp, 10, 10, touch=True)
-    assert page.color == 4
-
-    field, slider = page.fields["R"]
-    original = page.rgb()
-    pointer(app, slider, "down", 2, 2)
-    pointer(app, slider, "move", slider.width - 1, 2)
-    preview = (original & 0xFFFF) | 0xFF0000
-    assert field.value == 255 and page.hex.value == pyxel.colors[ART + 4] == preview
-    assert page.rgb() == original and not app.dirty
-    app.update([raw_event("cancel")])
-    assert page.hex.value == pyxel.colors[ART + 4] == original
-    click(app, slider, slider.width - 1, 2)
-    assert page.rgb() == preview and app.dirty
-    app.top_bar.undo.activate()
-    assert page.rgb() == original and not app.dirty
-
-
-def test_last_image_in_a_long_usage_list_can_be_reached_and_opened(app):
-    pyxel.images[:] = [pyxel.Image(8, 8) for _ in range(16)]
-    pyxel.images[-1].cls(6)
-    app._install_screens(build_screens(app))
-    app.switch("palette")
-    app.update([])
-    screen = app.screens["palette"]
-    screen.select(6)
-    last = next(
-        w
-        for w in descendants(screen.color_panel)
-        if isinstance(w, Link) and w.text == "IMAGE 15"
-    )
-    scroll = next(w for w in last.ancestors() if isinstance(w, ScrollView))
-    ox, oy = scroll.viewport.screen_origin
-    app.update([raw_event("wheel", ox + 3, oy + 3, dy=-40)])
-    assert oy <= last.screen_origin[1] < oy + scroll.view_height
-    click(app, last, 2, 2)
-    assert screen.preview_index.value == 15
-    assert screen.used_label.text == "COLOR 6 IS USED BY 64 PX IN IMAGE 15"
+    assert page.color == 4 and not app.dirty
 
 
 @pytest.mark.parametrize("name", ["image", "tilemap"])
@@ -1534,11 +1498,11 @@ def test_flag_pen_and_panel_preview_the_same_selection_until_cancel(app):
     assert page.flags.target.text == "SELECTED 2X2  VALUE 16"
 
 
-def test_single_pixel_updates_the_cached_overview_and_palette_on_undo(app):
+def test_single_pixel_updates_the_cached_overview_on_undo(app):
     image = pyxel.Image(769, 513)
     pyxel.images[:] = [image]
     app._install_screens(build_screens(app))
-    screen, palette = app.screens["image"], app.screens["palette"]
+    screen = app.screens["image"]
     app.update([])
     overview = screen.overview.body.children[0]
     size = overview.divisor()
@@ -1549,14 +1513,10 @@ def test_single_pixel_updates_the_cached_overview_and_palette_on_undo(app):
     view.center_on(*last)
     app.update([])
     view.tool = "pencil"
-    palette.select(screen.color)
-    assert palette.counts() == [0]
     click(app, view, last[0] * view.unit + 1, last[1] * view.unit + 1)
     assert image.pget(*last) == picture.pget(*reduced) == screen.color
-    assert palette.counts() == [1]
     app.top_bar.undo.activate()
     assert image.pget(*last) == picture.pget(*reduced) == 0
-    assert palette.counts() == [0]
 
 
 def test_recent_stamps_belong_to_the_source_and_picking_keeps_the_tool(app):
@@ -1608,54 +1568,17 @@ def test_rotating_tile_coordinates_preserves_both_sixteen_bit_components(app):
     assert [screen.resource.pget(x, y) for y in (4, 5, 6) for x in (4, 5)] == tiles
 
 
-def test_starting_a_new_project_while_previewing_a_saved_palette(app, tmp_path):
-    app.switch("palette")
-    app.update([])
-    old = app.screens["palette"]
-    old.set_rgb(0x010203)
-    app._save_to(tmp_path / "old.pyxres", None)
-    slider = old.fields["R"][1]
-    pointer(app, slider, "down", slider.width - 1, 2, touch=True)
-    assert pyxel.colors[ART + old.color] == 0xFF0203
+def test_a_new_project_returns_to_the_default_colors(app, tmp_path):
+    path = tmp_path / "old.pyxres"
+    app._save_to(path, None)
+    colors = [*pyxel.DEFAULT_COLORS[:12], 0x010203, *pyxel.DEFAULT_COLORS[13:]]
+    path.with_suffix(".pyxpal").write_text("".join(f"{c:06x}\n" for c in colors))
+    app.open_project(path)
+    assert app.project.colors == colors and pyxel.colors[ART + 12] == 0x010203
     key(app, pyxel.KEY_N, control=True)
-    assert old.rgb() == 0xFF0203  # New commits the drag before asking
-    discard = next(
-        w
-        for w in app.changes_dialog.panel.footer.children
-        if getattr(w, "text", None) == "DISCARD"
-    )
-    discard.activate()
-    page = app.screens["palette"]
     assert app.project_name == "untitled.pyxres"
-    assert (
-        pyxel.colors[ART + old.color]
-        == page.colors[old.color]
-        == pyxel.DEFAULT_COLORS[old.color]
-    )
-
-
-def test_two_touches_preview_and_commit_each_palette_component(app):
-    app.switch("palette")
-    app.update([])
-    page = app.screens["palette"]
-    page.select(3)
-    original = page.rgb()
-    red, green = (page.fields[name][1] for name in "RG")
-    for contact, slider in enumerate((red, green), start=1):
-        pointer(app, slider, "down", slider.width - 1, 2, touch=True, contact=contact)
-    preview = 0xFFFF00 | (original & 255)
-    page.show_before(True)
-    assert pyxel.colors[ART + 3] == original
-    page.show_before(False)
-    assert pyxel.colors[ART + 3] == preview
-    pointer(app, red, "up", red.width - 1, 2, touch=True, contact=1)
-    red_only = 0xFF0000 | (original & 0xFFFF)
-    assert page.rgb() == red_only
-    assert page.hex.value == pyxel.colors[ART + 3] == preview
-    pointer(app, green, "up", green.width - 1, 2, touch=True, contact=2)
-    assert page.rgb() == preview
-    app.top_bar.undo.activate()
-    assert page.rgb() == red_only
+    assert app.project.colors == list(pyxel.DEFAULT_COLORS)
+    assert pyxel.colors[ART + 12] == pyxel.DEFAULT_COLORS[12]
 
 
 @pytest.mark.parametrize(("name", "value"), [("image", 13), ("tilemap", (4, 5))])

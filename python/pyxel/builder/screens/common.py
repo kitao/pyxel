@@ -300,14 +300,13 @@ class PalettePanel(Panel):
             header=[Gap(), self.comparison, Fill(), self.readout],
         )
         sync(self, "selected", self.grid, "selected")
+        self.bind(
+            selected=lambda _, i: setattr(self.readout, "text", self.color_hint(i))
+        )
         self.selected = selected
 
     def color_hint(self, i):
         return f"COLOR {i}  #{self.display.colors[i]:06X}"
-
-    # The RGB value can change without a change of selection.
-    def on_update(self):
-        self.readout.text = self.color_hint(self.selected)
 
     def paint_comparison(self, g, x, y, w, h):
         slots = self.display.slots

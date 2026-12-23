@@ -413,7 +413,8 @@ def test_save_copy_keeps_a_changed_palette_and_blocks_the_original_name(app, tmp
     path = tmp_path / "art.pyxres"
     app._save_to(path, None)
     before = path.read_bytes()
-    app.screens["palette"].set_rgb(0x123456)
+    app.project.colors[12] = 0x123456
+    app.screens["sound"].insert(28)
     companion = path.with_suffix(".pyxpal")
     companion.write_text("fedcba\n")
     app.save()
@@ -675,7 +676,7 @@ def test_new_save_as_open_and_save_follow_the_actual_project(app, tmp_path):
     app.files.directory = folder
     name = "音のテスト" + "a" * 60
     path = folder / (name + ".pyxres")
-    app.screens["palette"].set_rgb(0x123456)
+    app.project.colors[12] = 0x123456
     pyxel.images[0].pset(5, 7, 12)
     shortcut(app, pyxel.KEY_S)
     dialog = popup(app)
@@ -692,9 +693,8 @@ def test_new_save_as_open_and_save_follow_the_actual_project(app, tmp_path):
     dialog = popup(app)
     dialog.listing.activate(dialog.entries.index(path))
     assert app.path == path and pyxel.images[0].pget(5, 7) == 12
-    palette = app.screens["palette"]
-    assert palette.colors[12] == 0x123456
-    palette.set_rgb(0x432100)
+    assert app.project.colors[12] == 0x123456
+    app.project.colors[12] = 0x432100
     app.top_bar.save.dispatch("click")
     assert path.with_suffix(".pyxpal").read_text().splitlines()[12] == "432100"
     shortcut(app, pyxel.KEY_S, shift=True)
@@ -708,16 +708,17 @@ def test_failed_save_and_cancelled_replacement_preserve_the_project(
     app, tmp_path, monkeypatch, companion
 ):
     source = tmp_path / "before.pyxres"
-    palette = app.screens["palette"]
+    sound = app.screens["sound"]
     if companion:
-        palette.set_rgb(0x123456)
+        app.project.colors[12] = 0x123456
     app._save_to(source, None)
     files = {path: path.read_bytes() for path in tmp_path.iterdir()}
     assert len(files) == 1 + companion
-    palette.set_rgb(0x765432)
+    app.project.colors[12] = 0x765432
+    sound.insert(28)
     shortcut(app, pyxel.KEY_N)
     popup(app).cancel_button.activate()
-    assert app.path == source and app.dirty and palette.can_undo
+    assert app.path == source and app.dirty and sound.can_undo
     replace = Path.replace
 
     def fail_resource(path, destination):
@@ -732,34 +733,34 @@ def test_failed_save_and_cancelled_replacement_preserve_the_project(
     popup(app).ok_button.activate()
     monkeypatch.setattr(Path, "replace", replace)
     shortcut(app, pyxel.KEY_S)
-    assert not app.save_error and not app.dirty and palette.can_undo
+    assert not app.save_error and not app.dirty and sound.can_undo
 
 
 def test_open_failure_and_save_point_survive_undo(app, tmp_path):
-    app.screens["palette"].set_rgb(0x666666)
+    sound = app.screens["sound"]
+    sound.insert(28)
     app._save_to(tmp_path / "saved.pyxres", None)
-    palette = app.screens["palette"]
-    palette.set_rgb(0x111111)
-    palette.undo()
+    sound.insert(31)
+    sound.undo()
     assert not app.dirty
     bad = tmp_path / "broken.pyxres"
     bad.write_bytes(b"broken")
     app.open_project(bad)
-    assert app.screens["palette"] is palette and palette.rgb() == 0x666666
+    assert app.screens["sound"] is sound and list(pyxel.sounds[0].notes) == [28]
     popup(app).ok_button.activate()
-    palette.redo()
-    assert app.dirty and palette.rgb() == 0x111111
+    sound.redo()
+    assert app.dirty and list(pyxel.sounds[0].notes) == [28, 31]
 
 
 def test_saving_over_a_project_preserves_each_files_permissions(app, tmp_path):
     path = tmp_path / "private.pyxres"
-    app.screens["palette"].set_rgb(0x123456)
+    app.project.colors[12] = 0x123456
     app._save_to(path, None)
     palette = path.with_suffix(".pyxpal")
     path.chmod(0o600)
     palette.chmod(0o640)
     modes = [S_IMODE(p.stat().st_mode) for p in (path, palette)]
-    app.screens["palette"].set_rgb(0x654321)
+    app.project.colors[12] = 0x654321
     app.save()
     assert [S_IMODE(p.stat().st_mode) for p in (path, palette)] == modes
     assert "654321" in palette.read_text()
@@ -827,7 +828,7 @@ def test_quit_during_save_as_keeps_the_destination_and_ime(app, tmp_path, monkey
     path = tmp_path / "original.pyxres"
     app._save_to(path, None)
     before = path.read_bytes()
-    app.screens["palette"].set_rgb(0x123456)
+    app.screens["sound"].insert(28)
     monkeypatch.setattr(pyxel, "quit", lambda: pytest.fail("Quit during Save As"))
     shortcut(app, pyxel.KEY_S, shift=True)
     picker = popup(app)
@@ -865,7 +866,7 @@ def test_opening_a_song_shows_its_first_pitched_note_without_selecting_demo_clip
 
 def test_quit_during_a_new_project_question_says_why_it_waits(app, monkeypatch):
     monkeypatch.setattr(pyxel, "quit", lambda: pytest.fail("Quit while asking"))
-    app.screens["palette"].set_rgb(0x123456)
+    app.screens["sound"].insert(28)
     shortcut(app, pyxel.KEY_N)
     dialog = popup(app)
     app.update([raw_event("close_request")])
@@ -889,7 +890,7 @@ def test_saving_keeps_read_only_files_and_links(app, tmp_path):
     app._save_to(locked, None)
     before = locked.read_bytes()
     locked.chmod(0o444)
-    app.screens["palette"].set_rgb(0x123456)
+    app.screens["sound"].insert(28)
     app.save()
     assert app.save_error and app.dirty and locked.read_bytes() == before
     popup(app).ok_button.activate()
@@ -900,7 +901,8 @@ def test_saving_keeps_read_only_files_and_links(app, tmp_path):
     link = tmp_path / "game.pyxres"
     link.symlink_to(target)
     app.open_project(link)
-    app.screens["palette"].set_rgb(0x654321)
+    app.project.colors[12] = 0x654321
+    app.screens["sound"].insert(28)
     app.save()
     assert link.is_symlink() and not app.dirty
     assert "654321" in link.with_suffix(".pyxpal").read_text()
@@ -1440,19 +1442,21 @@ def test_import_history_follows_the_originating_editor(app, tmp_path):
     pyxel.images[0].pset(0, 0, 9)
     pyxel.save(str(path))
     app.new_project()
-    app.switch("palette")
-    palette = app.screens["palette"]
-    palette.set_rgb(0x123456)
+    app.switch("tilemap")
+    tiles = app.screens["tilemap"]
+    patch = pyxel.Tilemap(1, 1, 0)
+    patch.pset(0, 0, (1, 1))
+    tiles.place(0, (2, 2, 1, 1), patch)
     app._save_to(tmp_path / "original.pyxres", None)
     app.update([raw_event("file_drop", data=(str(path),))])
     app.screens["import"].ok.activate()
-    assert app.current == "palette" and pyxel.images[0].pget(0, 0) == 9
+    assert app.current == "tilemap" and pyxel.images[1].pget(0, 0) == 9
     shortcut(app, pyxel.KEY_Z)
-    assert pyxel.images[0].pget(0, 0) == 0 and palette.rgb() == 0x123456
+    assert pyxel.images[1].pget(0, 0) == 0 and tiles.resource.pget(2, 2) == (1, 1)
     shortcut(app, pyxel.KEY_Z, shift=True)
-    assert pyxel.images[0].pget(0, 0) == 9
+    assert pyxel.images[1].pget(0, 0) == 9
     shortcut(app, pyxel.KEY_Z)
-    palette.set_rgb(0x654321)
+    tiles.place(0, (3, 3, 1, 1), patch)
     assert not app.screens["import"].can_redo
 
 
@@ -2131,10 +2135,11 @@ def test_visiting_source_preserves_import_order(app, tmp_path, from_source):
 def test_same_name_save_as_shows_changed_palette(app, tmp_path):
     path = tmp_path / "art.pyxres"
     palette = path.with_suffix(".pyxpal")
-    app.screens["palette"].set_rgb(0x123456)
+    app.project.colors[12] = 0x123456
     app._save_to(path, None)
     before = palette.read_bytes()
-    app.screens["palette"].set_rgb(0x654321)
+    app.project.colors[12] = 0x654321
+    app.screens["sound"].insert(28)
     app.save(save_as=True)
     picker = popup(app)
     picker.ok_button.activate()
@@ -2154,9 +2159,10 @@ def test_same_name_save_as_shows_changed_palette(app, tmp_path):
 def test_save_as_catches_changed_files_through_aliases(app, tmp_path, suffix):
     path = tmp_path / "art.pyxres"
     alias = tmp_path / "alias.pyxres"
-    app.screens["palette"].set_rgb(0x123456)
+    app.project.colors[12] = 0x123456
     app._save_to(path, None)
-    app.screens["palette"].set_rgb(0x654321)
+    app.project.colors[12] = 0x654321
+    app.screens["sound"].insert(28)
     target = path.with_suffix(suffix)
     try:
         alias.with_suffix(suffix).symlink_to(target)

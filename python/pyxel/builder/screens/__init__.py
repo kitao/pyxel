@@ -5,7 +5,6 @@ from .audio_editing import SoundUsage
 from .image import ImageScreen
 from .importer import ImportScreen
 from .music import MusicScreen
-from .palette import PaletteScreen
 from .sound import SoundScreen
 from .tilemap import TilemapScreen
 
@@ -16,7 +15,6 @@ def build_screens(app, *, demo=False, artwork=None):
     )
     usage = SoundUsage()
     screens = {
-        "palette": PaletteScreen(app, display),
         "image": ImageScreen(app, display),
         "tilemap": TilemapScreen(app, display, sample_stamps=demo),
         "sound": SoundScreen(app, usage=usage, initial=4 if demo else 0),
@@ -31,7 +29,6 @@ def build_screens(app, *, demo=False, artwork=None):
         tilemap.overview.invalidate_picture(lambda key: key[1] == bank)
         if tilemap.imgsrc() == bank:
             tilemap.invalidate_stamps()
-        screens["palette"].usage.clear()
 
     def tilemap_edited(_, target):
         image.invalidate_tiles(bank_of(target))
@@ -77,7 +74,6 @@ def build_screens(app, *, demo=False, artwork=None):
                     if follow:
                         screen.reveal_artwork()
             if kind == "IMAGE":
-                screens["palette"].usage.clear()
                 image.overview.invalidate_picture(slots.__contains__)
                 tilemap.overview.invalidate_picture(
                     lambda key, slots=slots: key[1] in slots

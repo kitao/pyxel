@@ -3,7 +3,6 @@ from types import SimpleNamespace
 import pytest
 import pyxel
 from pyxel.builder import sample
-from pyxel.builder.colors import ART
 from pyxel.builder.parts.audio import METERS, Ruler, numbered_bars
 from pyxel.builder.parts.icons import CURSORS, ICONS
 from pyxel.builder.screens import build_screens
@@ -481,21 +480,6 @@ def test_the_tile_source_button_only_opens_the_image():
     assert tilemap.source.hint() == "OPEN 2X2 AT 1,12 IN IMAGE 0 (ENTER)"
     tilemap.source.activate()
     assert app.messages == [] and app.jumps == ["image"]
-
-
-def test_the_palette_shows_the_colors_before_while_held():
-    root, app = make_tree()
-    palette = show(app, "palette")
-    root.update([])
-    slot = ART + palette.color
-    original = pyxel.colors[slot]
-    palette.set_rgb(0x123456)
-    x, y = with_hint(palette, "HOLD TO SEE THE COLORS THE FILE HAD").screen_origin
-    root.update([mouse("down", x + 2, y + 2)])
-    assert pyxel.colors[slot] == original
-    root.update([mouse("up", x + 2, y + 2)])
-    assert pyxel.colors[slot] == 0x123456
-    palette.set_rgb(original)
 
 
 def test_import_counts_the_checked_items():
