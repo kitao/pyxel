@@ -53,6 +53,27 @@ fn save(
         .map_err(PyException::new_err)
 }
 
+// Builder stages the resource and its companion before exporting either file.
+#[pyfunction(name = "_write_resource")]
+#[pyo3(signature = (filename, exclude_images=None, exclude_tilemaps=None, exclude_sounds=None, exclude_musics=None))]
+fn write_resource(
+    filename: &str,
+    exclude_images: Option<bool>,
+    exclude_tilemaps: Option<bool>,
+    exclude_sounds: Option<bool>,
+    exclude_musics: Option<bool>,
+) -> PyResult<()> {
+    pyxel()
+        .write_resource(
+            filename,
+            exclude_images,
+            exclude_tilemaps,
+            exclude_sounds,
+            exclude_musics,
+        )
+        .map_err(PyException::new_err)
+}
+
 // Palette
 
 #[pyfunction]
@@ -110,6 +131,7 @@ fn resolve_exclude(preferred: Option<bool>, deprecated: Option<bool>) -> Option<
 pub fn add_resource_functions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(load, m)?)?;
     m.add_function(wrap_pyfunction!(save, m)?)?;
+    m.add_function(wrap_pyfunction!(write_resource, m)?)?;
     m.add_function(wrap_pyfunction!(load_pal, m)?)?;
     m.add_function(wrap_pyfunction!(save_pal, m)?)?;
     m.add_function(wrap_pyfunction!(screenshot, m)?)?;

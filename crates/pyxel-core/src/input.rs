@@ -133,6 +133,16 @@ impl Pyxel {
         self.input.key_values.insert(key, value);
     }
 
+    #[doc(hidden)]
+    pub fn take_builder_events(&self) -> Vec<crate::BuilderEvent> {
+        let mut events = crate::platform::builder_input::take();
+        for event in &mut events {
+            event.x = ((event.x - self.system.screen_x as f32) / self.system.screen_scale).floor();
+            event.y = ((event.y - self.system.screen_y as f32) / self.system.screen_scale).floor();
+        }
+        events
+    }
+
     pub fn set_input_text(&mut self, text: &str) {
         pyxel::input_text().clear();
         self.add_input_text(text);
@@ -157,6 +167,7 @@ impl Pyxel {
     }
 
     pub(crate) fn reset_key(&mut self, key: Key) {
+        crate::platform::builder_input::consume_key(key);
         self.input.key_states.remove(&key);
     }
 

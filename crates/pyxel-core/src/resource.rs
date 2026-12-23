@@ -77,6 +77,25 @@ impl Pyxel {
         exclude_sounds: Option<bool>,
         exclude_musics: Option<bool>,
     ) -> Result<(), String> {
+        self.write_resource(
+            filename,
+            exclude_images,
+            exclude_tilemaps,
+            exclude_sounds,
+            exclude_musics,
+        )?;
+        platform::export_browser_file(filename);
+        Ok(())
+    }
+
+    pub fn write_resource(
+        &mut self,
+        filename: &str,
+        exclude_images: Option<bool>,
+        exclude_tilemaps: Option<bool>,
+        exclude_sounds: Option<bool>,
+        exclude_musics: Option<bool>,
+    ) -> Result<(), String> {
         let toml_text = ResourceData::from_runtime(
             self,
             exclude_images.unwrap_or(false),
@@ -96,7 +115,6 @@ impl Pyxel {
         zip.finish()
             .map_err(|_| format!("Failed to save file '{filename}'"))?;
 
-        platform::export_browser_file(filename);
         Ok(())
     }
 

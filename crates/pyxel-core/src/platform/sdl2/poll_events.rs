@@ -88,7 +88,9 @@ impl PlatformSdl2 {
     pub fn poll_events(&mut self, pyxel_events: &mut Vec<Event>) {
         // SAFETY: SDL_Event is a C union used here only as an output buffer.
         let mut sdl_event: SDL_Event = unsafe { zeroed() };
+        super::builder_input::begin_frame();
         while unsafe { SDL_PollEvent(&raw mut sdl_event) } != 0 {
+            self.record_builder_event(&sdl_event);
             // SAFETY: a successful SDL_PollEvent initializes type_; each match
             // arm reads only the union member selected by that SDL event tag.
             match unsafe { sdl_event.type_ as SDL_EventType } {
@@ -325,7 +327,7 @@ impl PlatformSdl2 {
 
 // SDL-to-Pyxel event conversion helpers
 
-fn mouse_button_to_key(button: u32) -> Key {
+pub(super) fn mouse_button_to_key(button: u32) -> Key {
     match button {
         SDL_BUTTON_LEFT => MOUSE_BUTTON_LEFT,
         SDL_BUTTON_MIDDLE => MOUSE_BUTTON_MIDDLE,
@@ -339,7 +341,7 @@ fn mouse_button_to_key(button: u32) -> Key {
 // Apply the persistent per-scancode correction map populated by pyxel.js so
 // keydown and keyup use the same non-US-layout correction.
 #[cfg(target_os = "emscripten")]
-fn correct_emscripten_key(sdl_key: Key, scancode: u32) -> Key {
+pub(super) fn correct_emscripten_key(sdl_key: Key, scancode: u32) -> Key {
     let scripts = scan_correction_scripts();
     let Some(script) = scripts.get(scancode as usize) else {
         return sdl_key;

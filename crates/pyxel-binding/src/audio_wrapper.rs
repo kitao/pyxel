@@ -116,6 +116,25 @@ fn stop(ch: Option<u32>) -> PyResult<()> {
     Ok(())
 }
 
+// Builder toggles looping without retriggering voices or seeking each
+// channel separately. Keep all channels on the same audio block.
+#[pyfunction(name = "_set_playback_loop")]
+#[pyo3(signature = (enabled, ch=None))]
+fn set_playback_loop(enabled: bool, ch: Option<u32>) -> PyResult<()> {
+    let channels = pyxel::channels();
+    let targets = if let Some(ch) = ch {
+        validate_index!(ch, channels.len(), "ch", "channel");
+        std::slice::from_ref(&channels[ch as usize])
+    } else {
+        channels.as_slice()
+    };
+    let _lock = pyxel::AudioLock::lock();
+    for channel in targets {
+        audio_mut!(channel).set_playback_loop(enabled);
+    }
+    Ok(())
+}
+
 #[pyfunction]
 fn play_pos(ch: u32) -> PyResult<Option<(u32, f32)>> {
     validate_index!(ch, pyxel::channels().len(), "ch", "channel");
@@ -184,6 +203,7 @@ pub fn add_audio_functions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(play, m)?)?;
     m.add_function(wrap_pyfunction!(playm, m)?)?;
     m.add_function(wrap_pyfunction!(stop, m)?)?;
+    m.add_function(wrap_pyfunction!(set_playback_loop, m)?)?;
     m.add_function(wrap_pyfunction!(play_pos, m)?)?;
     m.add_function(wrap_pyfunction!(gen_bgm, m)?)?;
 

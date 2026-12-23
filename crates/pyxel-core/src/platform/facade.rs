@@ -53,6 +53,7 @@ pub fn is_sigint_received() -> bool {
 // Lifecycle
 
 pub fn init(headless: bool) {
+    super::builder_input::reset();
     HEADLESS.store(headless, Ordering::Relaxed);
 
     let mut platform = Platform::new();

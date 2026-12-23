@@ -297,6 +297,40 @@ class TestEditCommand:
         assert invocations == [expected]
 
 
+class TestBuilderCommand:
+    @pytest.mark.parametrize("filename", [None, "絵", "art.PYXRES"])
+    def test_builder_uses_the_launch_directory(self, filename, monkeypatch, tmp_path):
+        paths = []
+
+        class FakeApp:
+            def __init__(self, path):
+                self.path = path
+
+            def run(self):
+                paths.append(self.path)
+
+        monkeypatch.setattr("pyxel.builder.app.App", FakeApp)
+        monkeypatch.chdir(tmp_path)
+        argv = ["pyxel", "builder"]
+        if filename:
+            argv.append(filename)
+        monkeypatch.setattr(sys, "argv", argv)
+        pyxel.cli.cli()
+        expected = "絵.pyxres" if filename == "絵" else filename
+        assert paths == [tmp_path / expected if expected else None]
+
+    @pytest.mark.parametrize("filename", ["game.png", "missing/file", "folder.pyxres"])
+    def test_invalid_destination_is_rejected_before_launch(
+        self, filename, tmp_path, monkeypatch
+    ):
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "folder.pyxres").mkdir()
+        monkeypatch.setattr("pyxel.builder.app.App", lambda *_: pytest.fail("launched"))
+        with pytest.raises(SystemExit) as exc:
+            pyxel.cli.run_builder(filename)
+        assert exc.value.code == 1
+
+
 class TestPlayCommand:
     def test_missing_file_exits_with_error(self, capsys, tmp_path):
         missing = tmp_path / "nope.pyxapp"

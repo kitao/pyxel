@@ -272,6 +272,12 @@ impl Channel {
 
     // Playback control
 
+    pub fn set_playback_loop(&mut self, should_loop: bool) {
+        if self.is_playing {
+            self.should_loop = should_loop;
+        }
+    }
+
     pub fn stop(&mut self) {
         self.is_playing = false;
         self.playing_pcm = false;
@@ -884,6 +890,30 @@ mod tests {
             samples: vec![0; num_samples],
         });
         sound
+    }
+
+    #[test]
+    fn test_changing_loop_keeps_position_until_the_next_boundary() {
+        let channel = Channel::new();
+        let mut channel = audio_mut!(channel);
+        channel
+            .play(vec![note_sound(1), note_sound(2)], None, false, false)
+            .unwrap();
+        channel.process(None, NOTE_CLOCKS + NOTE_CLOCKS / 2);
+        let position = channel.play_position();
+        assert_eq!(position.unwrap().0, 1);
+        channel.set_playback_loop(true);
+        assert_eq!(channel.play_position(), position);
+        channel.process(None, 2 * NOTE_CLOCKS);
+        assert_eq!(channel.sound_index, 0);
+        assert_eq!(channel.sound_elapsed_clocks, u64::from(NOTE_CLOCKS / 2));
+        channel.set_playback_loop(false);
+        channel.process(None, NOTE_CLOCKS);
+        assert_eq!(channel.play_position(), position);
+        channel.process(None, 2 * NOTE_CLOCKS);
+        assert_eq!(channel.play_position(), None);
+        channel.set_playback_loop(true);
+        assert_eq!(channel.play_position(), None);
     }
 
     #[test]
